@@ -1,17 +1,13 @@
 package config
 
 import (
-	"log"
 	"os"
 
 	"github.com/joho/godotenv"
 )
 
 func init() {
-	if err := godotenv.Load(); err != nil {
-		log.Println("Warning: .env file not found, using defaults")
-	}
-
+	_ = godotenv.Load()
 }
 
 func GetEnv(key, fallback string) string {

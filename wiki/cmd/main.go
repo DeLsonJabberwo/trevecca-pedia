@@ -9,16 +9,25 @@ import (
 )
 
 func main() {
+	logger := utils.NewLogger()
+
 	// utils import triggers .env loading via init()
 	// Ensure database is accessible
 	_, err := utils.GetDatabase()
 	if err != nil {
+		logger.Error("database unavailable")
 		panic(err)
 	}
 
-	r := gin.Default()
+	mode := os.Getenv("GIN_MODE")
+	if mode == "" {
+		mode = gin.DebugMode
+	}
+	gin.SetMode(mode)
+
+	r := gin.New()
+	r.Use(utils.RequestCompletionLogger(logger), utils.StructuredRecovery(logger))
 	r.SetTrustedProxies(nil)
-	gin.SetMode(gin.DebugMode)
 
 	// GET
 

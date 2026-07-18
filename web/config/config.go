@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"log"
 	"os"
 
 	"github.com/joho/godotenv"
@@ -14,15 +13,15 @@ var ImageServiceURL string
 var AuthURL string
 
 func init() {
-	if err := godotenv.Load(); err != nil {
-		log.Println("Warning: .env file not found, using defaults")
+	if os.Getenv("FLY_APP_NAME") == "" {
+		_ = godotenv.Load(".env")
 	}
 
 	apiURL := GetEnv("API_LAYER_URL", "http://127.0.0.1:2745/v1")
 	WikiURL = fmt.Sprintf("%s/wiki", apiURL)
 	SearchURL = fmt.Sprintf("%s/search", apiURL)
 	AuthURL = fmt.Sprintf("%s/auth", apiURL)
-  ImageServiceURL = GetEnv("IMAGE_SERVICE_URL", "https://treveccabuddy.tp-images.workers.dev")
+	ImageServiceURL = GetEnv("IMAGE_SERVICE_URL", "https://treveccabuddy.tp-images.workers.dev")
 }
 
 func GetEnv(key, fallback string) string {

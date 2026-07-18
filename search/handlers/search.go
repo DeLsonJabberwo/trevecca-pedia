@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	"fmt"
 	"net/http"
+	"search/logging"
 	"search/service"
 
 	"github.com/gin-gonic/gin"
@@ -24,7 +24,8 @@ func SearchHandler(c *gin.Context) {
 
 	searchResults, err := searchService.Search(query, 0, 10)
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, fmt.Sprintf("err: %s", err))
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		logging.LogServerError(c, "search")
 		return
 	}
 
@@ -42,9 +43,10 @@ func SearchHandler(c *gin.Context) {
 }
 
 func ReindexHandler(c *gin.Context) {
-	err := searchService.IndexAll()
+	err := searchService.IndexAll(c.Request.Context())
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, fmt.Sprintf("err: %s", err))
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		logging.LogServerError(c, "reindex")
 		return
 	}
 

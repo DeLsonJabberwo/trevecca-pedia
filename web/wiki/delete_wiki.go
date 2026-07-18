@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"web/auth"
 	"web/config"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -34,7 +35,7 @@ func PostDeletePage(c *gin.Context) {
 	formData.Set("user", user.Email)
 
 	// Forward to API layer
-	req, err := http.NewRequestWithContext(
+	req, err := utils.NewRequest(
 		c.Request.Context(),
 		http.MethodPost,
 		fmt.Sprintf("%s/pages/%s/delete", config.WikiURL, id),
@@ -53,8 +54,7 @@ func PostDeletePage(c *gin.Context) {
 		req.Header.Set("Authorization", "Bearer "+tokenCookie)
 	}
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		c.AbortWithError(http.StatusInternalServerError, err)
 		return

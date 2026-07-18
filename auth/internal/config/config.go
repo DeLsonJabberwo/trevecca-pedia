@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -37,9 +36,7 @@ func (c Config) DatabaseURL() string {
 
 // Load loads configuration from environment variables
 func Load() (*Config, error) {
-	if err := godotenv.Load(); err != nil {
-		log.Println("Warning: .env file not found, using defaults")
-	}
+	_ = godotenv.Load()
 
 	config := &Config{
 		Port:        getEnv("PORT", "8083"),

@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -16,13 +15,14 @@ import (
 )
 
 func NewPageHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -49,6 +49,7 @@ func NewPageHandler(c *gin.Context) {
 	f, err := file.Open()
 	if err != nil {
 		werr := wikierrors.FilesystemError(err)
+		utils.LogServerError(c, "read_page_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -58,6 +59,7 @@ func NewPageHandler(c *gin.Context) {
 	newPageBytes, err := io.ReadAll(f)
 	if err != nil {
 		werr := wikierrors.InternalError(err)
+		utils.LogServerError(c, "read_page_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -101,6 +103,7 @@ func NewPageHandler(c *gin.Context) {
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "create_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -110,13 +113,14 @@ func NewPageHandler(c *gin.Context) {
 }
 
 func DeletePageHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -149,6 +153,7 @@ func DeletePageHandler(c *gin.Context) {
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "delete_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -160,13 +165,14 @@ func DeletePageHandler(c *gin.Context) {
 }
 
 func NewRevisionHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -193,6 +199,7 @@ func NewRevisionHandler(c *gin.Context) {
 	f, err := file.Open()
 	if err != nil {
 		werr := wikierrors.FilesystemError(err)
+		utils.LogServerError(c, "read_revision_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -202,6 +209,7 @@ func NewRevisionHandler(c *gin.Context) {
 	newPageBytes, err := io.ReadAll(f)
 	if err != nil {
 		werr := wikierrors.InternalError(err)
+		utils.LogServerError(c, "read_revision_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -224,6 +232,7 @@ func NewRevisionHandler(c *gin.Context) {
 		} else {
 			werr = wikierrors.DatabaseError(err)
 		}
+		utils.LogServerError(c, "lookup_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -237,6 +246,7 @@ func NewRevisionHandler(c *gin.Context) {
 		} else {
 			werr = wikierrors.DatabaseError(err)
 		}
+		utils.LogServerError(c, "lookup_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -272,6 +282,7 @@ func NewRevisionHandler(c *gin.Context) {
 	`, pageId).Scan(&deletedAt)
 	if err != nil {
 		werr := wikierrors.DatabaseError(err)
+		utils.LogServerError(c, "check_page_deleted", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -294,6 +305,7 @@ func NewRevisionHandler(c *gin.Context) {
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "create_revision", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})

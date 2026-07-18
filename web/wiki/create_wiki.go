@@ -11,13 +11,14 @@ import (
 	"web/config"
 	"web/templates/components"
 	wikipages "web/templates/wiki-pages"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
 
 // GetCreatePage renders the "Create New Page" form.
 func GetCreatePage(c *gin.Context) {
-	categories, _ := getCategories()
+	categories, _ := getCategories(c.Request.Context())
 	createContent := wikipages.WikiCreateContent("", "", "", "# Title\n\nContent here...", categories, []string{})
 	component := components.Page("Create New Page", createContent)
 	component.Render(context.Background(), c.Writer)
@@ -30,7 +31,7 @@ func PostCreatePage(c *gin.Context) {
 	content := c.PostForm("content")
 
 	// Fetch categories for re-rendering on error
-	categories, _ := getCategories()
+	categories, _ := getCategories(c.Request.Context())
 
 	// Render helper: re-renders the form preserving user input + showing error.
 	renderErr := func(errMsg string) {
@@ -87,7 +88,7 @@ func PostCreatePage(c *gin.Context) {
 	createURL := fmt.Sprintf("%s/pages/new", config.WikiURL)
 
 	token, _ := c.Cookie(authCookieName)
-	req, err := http.NewRequestWithContext(
+	req, err := utils.NewRequest(
 		c.Request.Context(),
 		http.MethodPost,
 		createURL,
@@ -138,7 +139,7 @@ func setPageCategories(ctx context.Context, token string, slug string, categoryS
 		return
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, categoriesURL, bytes.NewReader(body))
+	req, err := utils.NewRequest(ctx, http.MethodPost, categoriesURL, bytes.NewReader(body))
 	if err != nil {
 		return
 	}

@@ -1,20 +1,29 @@
 package main
 
 import (
+	"os"
 	"web/auth"
 	"web/config"
 	"web/handlers/image"
 	"web/handlers/search"
 	"web/users"
+	"web/utils"
 	"web/wiki"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	r := gin.Default()
+	logger := utils.NewLogger()
+	mode := os.Getenv("GIN_MODE")
+	if mode == "" {
+		mode = gin.DebugMode
+	}
+	gin.SetMode(mode)
+
+	r := gin.New()
+	r.Use(utils.RequestCompletionLogger(logger), utils.StructuredRecovery(logger))
 	r.SetTrustedProxies(nil)
-	gin.SetMode(gin.DebugMode)
 
 	r.Static("./static", "static")
 	r.GET("/", wiki.GetHome)

@@ -22,6 +22,9 @@ primary_region = 'iad'
 # Environment variables (non-sensitive)
 [env]
   API_LAYER_PORT = "2745"
+  APP_ENV = "production"
+  GIN_MODE = "release"
+  LOG_LEVEL = "info"
 
 # Secrets to be set via `fly secrets set`
 # DO NOT commit actual values here

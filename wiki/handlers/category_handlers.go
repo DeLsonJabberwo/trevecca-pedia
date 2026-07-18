@@ -90,6 +90,7 @@ func SetPageCategoriesHandler(c *gin.Context) {
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -114,6 +115,7 @@ func SetPageCategoriesHandler(c *gin.Context) {
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "set_page_categories", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -122,4 +124,3 @@ func SetPageCategoriesHandler(c *gin.Context) {
 
 	c.Status(http.StatusOK)
 }
-

@@ -2,8 +2,8 @@ package utils
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -36,7 +36,11 @@ func GetDatabase() (*sql.DB, error) {
 		user = getEnv("WIKI_DB_USER", "wiki_user")
 		password = getEnv("WIKI_DB_PASSWORD", "myatt")
 	} else {
-		host, port, dbname, user, password = parseDatabaseURL(databaseUrl)
+		var err error
+		host, port, dbname, user, password, err = parseDatabaseURL(databaseUrl)
+		if err != nil {
+			return nil, wikierrors.DatabaseError(err)
+		}
 	}
 
 	connStr := fmt.Sprintf("host=%s port=%s dbname=%s user=%s password=%s sslmode=disable",
@@ -44,7 +48,6 @@ func GetDatabase() (*sql.DB, error) {
 
 	db, err := sql.Open("postgres", connStr)
 	if err != nil {
-		log.Printf("Failed to connect to database: %s\n", err)
 		return nil, wikierrors.DatabaseError(err)
 	}
 	//log.Printf("Connected to database: %s\n", connStr)
@@ -61,15 +64,14 @@ func getEnv(key, defaultValue string) string {
 
 // parseDatabaseURL parses a PostgreSQL connection URL and returns connection parameters
 // Expected format: postgres://user:password@host:port/dbname or postgresql://user:password@host:port/dbname
-func parseDatabaseURL(databaseURL string) (host, port, dbname, user, password string) {
+func parseDatabaseURL(databaseURL string) (host, port, dbname, user, password string, err error) {
 	// Set defaults
 	host = "localhost"
 	port = "5432"
 
 	u, err := url.Parse(databaseURL)
 	if err != nil {
-		log.Printf("Failed to parse DATABASE_URL: %s\n", err)
-		return
+		return "", "", "", "", "", errors.New("invalid database URL")
 	}
 
 	if u.Hostname() != "" {
@@ -91,7 +93,7 @@ func parseDatabaseURL(databaseURL string) (host, port, dbname, user, password st
 		}
 	}
 
-	return
+	return host, port, dbname, user, password, nil
 }
 
 func GetDataDir() string {

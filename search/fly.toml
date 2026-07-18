@@ -27,8 +27,11 @@ primary_region = 'iad'
 # Environment variables (non-sensitive)
 [env]
   INDEX_DIR = "/index"
+  APP_ENV = "production"
+  LOG_LEVEL = "INFO"
+  GIN_MODE = "release"
 
 # Secrets to be set via `fly secrets set`
 # DO NOT commit actual values here
 # After deploying api-layer, run:
-#   fly secrets set API_LAYER_URL="https://trevecca-pedia-api.fly.dev/v1/wiki"
+#   fly secrets set API_LAYER_URL="https://trevecca-pedia-api.fly.dev/v1"

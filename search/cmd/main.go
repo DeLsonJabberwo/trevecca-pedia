@@ -1,28 +1,40 @@
 package main
 
 import (
-	"log"
+	"context"
 	"net/http"
+	"os"
 	"search/config"
 	"search/handlers"
+	"search/logging"
 	"search/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	r := gin.Default()
+	logger := logging.NewLogger()
+
+	mode := os.Getenv("GIN_MODE")
+	if mode == "" {
+		mode = gin.DebugMode
+	}
+	gin.SetMode(mode)
+
+	r := gin.New()
+	r.Use(logging.RequestCompletionLogger(logger), logging.StructuredRecovery(logger))
 	r.SetTrustedProxies(nil)
-	gin.SetMode(gin.DebugMode)
 
 	s, err := service.NewSearchService(config.IndexDir)
 	if err != nil {
-		log.Fatalf("Couldn't create search service: %s\n", err)
+		logger.Error("search service initialization failed")
+		os.Exit(1)
 	}
 
-	err = s.IndexAll()
-	if err != nil {
-		log.Printf("Warning: Couldn't index on startup: %s\n", err)
+	if err := s.IndexAll(context.Background()); err != nil {
+		logger.Warn("startup indexing failed", "operation", "startup_index")
+	} else {
+		logger.Info("startup indexing completed", "operation", "startup_index")
 	}
 
 	handlers.SetSearchService(s)
@@ -33,5 +45,8 @@ func main() {
 	r.GET("/search", handlers.SearchHandler)
 	r.POST("/reindex", handlers.ReindexHandler)
 
-	r.Run(":7724")
+	if err := r.Run(":7724"); err != nil {
+		logger.Error("search server stopped", "operation", "serve")
+		os.Exit(1)
+	}
 }

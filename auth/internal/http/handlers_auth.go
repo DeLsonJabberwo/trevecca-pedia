@@ -1,11 +1,11 @@
 package http
 
 import (
-	"log"
 	"net/http"
 	"strings"
 
 	"auth/internal/auth"
+	"auth/internal/logging"
 	"auth/internal/store"
 
 	"github.com/gin-gonic/gin"
@@ -56,14 +56,12 @@ func (h *AuthHandlers) Login(c *gin.Context) {
 	// Get user by email
 	user, err := h.store.GetUserByEmail(c.Request.Context(), req.Email)
 	if err != nil {
-		log.Printf("Login failed for %s: %v", req.Email, err)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
 	}
 
 	// Verify password
 	if err := auth.VerifyPassword(user.PasswordHash, req.Password); err != nil {
-		log.Printf("Login failed for %s: invalid password", req.Email)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
 	}
@@ -71,7 +69,7 @@ func (h *AuthHandlers) Login(c *gin.Context) {
 	// Get user roles
 	roles, err := h.store.GetUserRoles(c.Request.Context(), user.ID)
 	if err != nil {
-		log.Printf("Error getting roles for user %s: %v", user.Email, err)
+		logging.LogServerError(c, "get_user_roles", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
@@ -79,12 +77,10 @@ func (h *AuthHandlers) Login(c *gin.Context) {
 	// Generate JWT token
 	token, err := h.jwtService.GenerateToken(user.ID, user.Email, roles)
 	if err != nil {
-		log.Printf("Error generating token for user %s: %v", user.Email, err)
+		logging.LogServerError(c, "generate_token", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
-
-	log.Printf("User %s logged in successfully", user.Email)
 
 	c.JSON(http.StatusOK, LoginResponse{
 		AccessToken: token,
@@ -116,12 +112,11 @@ func (h *AuthHandlers) Register(c *gin.Context) {
 	// Check email whitelist
 	whitelisted, err := h.store.IsEmailWhitelisted(c.Request.Context(), req.Email)
 	if err != nil {
-		log.Printf("Error checking whitelist for %s: %v", req.Email, err)
+		logging.LogServerError(c, "check_email_whitelist", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	if !whitelisted {
-		log.Printf("Registration blocked for non-whitelisted email: %s", req.Email)
 		c.JSON(http.StatusForbidden, gin.H{"error": "this email is not authorized to register"})
 		return
 	}
@@ -139,7 +134,7 @@ func (h *AuthHandlers) Register(c *gin.Context) {
 	// Hash password
 	hashedPassword, err := auth.HashPassword(req.Password)
 	if err != nil {
-		log.Printf("Error hashing password: %v", err)
+		logging.LogServerError(c, "hash_password", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
@@ -147,7 +142,7 @@ func (h *AuthHandlers) Register(c *gin.Context) {
 	// Create user and assign contributor role atomically in one transaction
 	user, roles, err := h.store.RegisterUser(c.Request.Context(), req.Email, hashedPassword, "contributor")
 	if err != nil {
-		log.Printf("Error registering user %s: %v", req.Email, err)
+		logging.LogServerError(c, "register_user", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
@@ -155,12 +150,10 @@ func (h *AuthHandlers) Register(c *gin.Context) {
 	// Generate JWT token so user is logged in after registration
 	token, err := h.jwtService.GenerateToken(user.ID, user.Email, roles)
 	if err != nil {
-		log.Printf("Error generating token for user %s: %v", user.Email, err)
+		logging.LogServerError(c, "generate_token", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
-
-	log.Printf("User %s registered successfully", user.Email)
 
 	c.JSON(http.StatusCreated, LoginResponse{
 		AccessToken: token,
@@ -183,6 +176,7 @@ func (h *AuthHandlers) Me(c *gin.Context) {
 
 	claims, ok := claimsValue.(*auth.Claims)
 	if !ok {
+		logging.LogServerError(c, "read_claims", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
@@ -210,7 +204,7 @@ func (h *AuthHandlers) User(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
 			return
 		}
-		log.Printf("Error getting user %s: %v", username, err)
+		logging.LogServerError(c, "get_user", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
@@ -218,7 +212,7 @@ func (h *AuthHandlers) User(c *gin.Context) {
 	// Get user roles
 	roles, err := h.store.GetUserRoles(c.Request.Context(), user.ID)
 	if err != nil {
-		log.Printf("Error getting roles for user %s: %v", username, err)
+		logging.LogServerError(c, "get_user_roles", http.StatusInternalServerError)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}

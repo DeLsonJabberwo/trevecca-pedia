@@ -23,7 +23,7 @@ func GetPages(c *gin.Context) {
 	}
 	exact := c.DefaultQuery("exact", "false")
 
-	res, err := http.Get(fmt.Sprintf("%s/pages?category=%s&slugs=%s&index=%d&count=%d&exact=%s",
+	res, err := proxyGet(c, fmt.Sprintf("%s/pages?category=%s&slugs=%s&index=%d&count=%d&exact=%s",
 		config.WikiServiceURL, catQuery, slugsQuery, ind, count, exact))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch pages."})
@@ -42,7 +42,7 @@ func GetPages(c *gin.Context) {
 
 func GetPage(c *gin.Context) {
 	id := c.Param("id")
-	res, err := http.Get(fmt.Sprintf("%s/pages/%s", config.WikiServiceURL, id))
+	res, err := proxyGet(c, fmt.Sprintf("%s/pages/%s", config.WikiServiceURL, id))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch pages."})
 		return
@@ -69,7 +69,7 @@ func GetPageRevisions(c *gin.Context) {
 		count = 10
 	}
 
-	res, err := http.Get(fmt.Sprintf("%s/pages/%s/revisions?index=%d&count=%d",
+	res, err := proxyGet(c, fmt.Sprintf("%s/pages/%s/revisions?index=%d&count=%d",
 		config.WikiServiceURL, id, ind, count))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch pages."})
@@ -89,7 +89,7 @@ func GetPageRevisions(c *gin.Context) {
 func GetPageRevision(c *gin.Context) {
 	id := c.Param("id")
 	revId := c.Param("rev")
-	res, err := http.Get(fmt.Sprintf("%s/pages/%s/revisions/%s", config.WikiServiceURL, id, revId))
+	res, err := proxyGet(c, fmt.Sprintf("%s/pages/%s/revisions/%s", config.WikiServiceURL, id, revId))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch pages."})
 		return
@@ -108,7 +108,7 @@ func GetPageRevision(c *gin.Context) {
 func GetIndexablePages(c *gin.Context) {
 	ind := c.DefaultQuery("index", "0")
 	count := c.DefaultQuery("count", "10")
-	resp, err := http.Get(fmt.Sprintf("%s/indexable-pages?index=%s&count=%s", config.WikiServiceURL, ind, count))
+	resp, err := proxyGet(c, fmt.Sprintf("%s/indexable-pages?index=%s&count=%s", config.WikiServiceURL, ind, count))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch pages."})
 		return
@@ -126,7 +126,7 @@ func GetCategories(c *gin.Context) {
 	tree := c.DefaultQuery("tree", "false")
 	root := c.DefaultQuery("root", "false")
 
-	res, err := http.Get(fmt.Sprintf("%s/categories?tree=%s&root=%s",
+	res, err := proxyGet(c, fmt.Sprintf("%s/categories?tree=%s&root=%s",
 		config.WikiServiceURL, tree, root))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch categories."})
@@ -145,7 +145,7 @@ func GetCategories(c *gin.Context) {
 
 func GetPageCategories(c *gin.Context) {
 	id := c.Param("id")
-	res, err := http.Get(fmt.Sprintf("%s/pages/%s/categories", config.WikiServiceURL, id))
+	res, err := proxyGet(c, fmt.Sprintf("%s/pages/%s/categories", config.WikiServiceURL, id))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch page categories."})
 		return
@@ -177,7 +177,7 @@ func GetRevisionsByAuthor(c *gin.Context) {
 		count = 20
 	}
 
-	res, err := http.Get(fmt.Sprintf("%s/revisions?author=%s&index=%d&count=%d",
+	res, err := proxyGet(c, fmt.Sprintf("%s/revisions?author=%s&index=%d&count=%d",
 		config.WikiServiceURL, author, ind, count))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch revisions"})

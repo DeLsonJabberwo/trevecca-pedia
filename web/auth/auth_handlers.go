@@ -1,10 +1,10 @@
 package auth
 
 import (
-	"log"
 	"strings"
 	"web/templates/auth"
 	"web/templates/components"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -19,6 +19,6 @@ func GetLoginPage(c *gin.Context) {
 	content := auth.AuthPage(redirectURL)
 	page := components.Page("Log In", content)
 	if err := page.Render(c.Request.Context(), c.Writer); err != nil {
-		log.Printf("error rendering login page: %v", err)
+		utils.Logger(c).Error("login page rendering failed", "operation", "render_login")
 	}
 }

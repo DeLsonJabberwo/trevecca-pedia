@@ -22,6 +22,9 @@ primary_region = 'iad'
 # Environment variables (non-sensitive)
 [env]
   PORT = "8083"
+  APP_ENV = "production"
+  LOG_LEVEL = "INFO"
+  GIN_MODE = "release"
   JWT_EXP_HOURS = "24"
   DEV_SEED = "false"
 

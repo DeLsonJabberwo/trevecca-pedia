@@ -31,7 +31,7 @@ func resolveAuthorEmail(c *gin.Context) (string, error) {
 		return "", fmt.Errorf("You must be logged in to edit pages.")
 	}
 
-	req, err := http.NewRequestWithContext(
+	req, err := utils.NewRequest(
 		c.Request.Context(),
 		http.MethodGet,
 		config.AuthURL+"/me",
@@ -73,7 +73,7 @@ func PostEditPage(c *gin.Context) {
 	authorEmail, authErr := resolveAuthorEmail(c)
 	if authErr != nil {
 		// We still need the page data to re-render the edit form with an error.
-		page, fetchErr := fetchPage(id)
+		page, fetchErr := fetchPage(c.Request.Context(), id)
 		if fetchErr != nil {
 			c.AbortWithError(http.StatusBadGateway, fetchErr)
 			return
@@ -87,7 +87,7 @@ func PostEditPage(c *gin.Context) {
 	// Step 2 — read the textarea content
 	content := c.PostForm("content")
 	if content == "" {
-		page, fetchErr := fetchPage(id)
+		page, fetchErr := fetchPage(c.Request.Context(), id)
 		if fetchErr != nil {
 			c.AbortWithError(http.StatusBadGateway, fetchErr)
 			return
@@ -99,7 +99,7 @@ func PostEditPage(c *gin.Context) {
 	}
 
 	// Fetch page info to include slug and name in the request
-	page, fetchErr := fetchPage(id)
+	page, fetchErr := fetchPage(c.Request.Context(), id)
 	if fetchErr != nil {
 		c.AbortWithError(http.StatusBadGateway, fetchErr)
 		return
@@ -134,7 +134,7 @@ func PostEditPage(c *gin.Context) {
 	revisionURL := fmt.Sprintf("%s/pages/%s/revisions", config.WikiURL, id)
 
 	token, _ := c.Cookie(authCookieName)
-	req, err := http.NewRequestWithContext(
+	req, err := utils.NewRequest(
 		c.Request.Context(),
 		http.MethodPost,
 		revisionURL,
@@ -170,8 +170,12 @@ func PostEditPage(c *gin.Context) {
 }
 
 // fetchPage fetches a page by slug from the wiki API.
-func fetchPage(slug string) (utils.Page, error) {
-	resp, err := http.Get(fmt.Sprintf("%s/pages/%s", config.WikiURL, slug))
+func fetchPage(ctx context.Context, slug string) (utils.Page, error) {
+	req, err := utils.NewRequest(ctx, http.MethodGet, fmt.Sprintf("%s/pages/%s", config.WikiURL, slug), nil)
+	if err != nil {
+		return utils.Page{}, fmt.Errorf("failed to create request: %w", err)
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		return utils.Page{}, fmt.Errorf("wiki service unreachable: %w", err)
 	}

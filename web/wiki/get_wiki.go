@@ -24,7 +24,12 @@ func GetPage(c *gin.Context) {
 	isModerator := auth.HasRole(user, "moderator")
 
 	// Fetch page and categories in parallel
-	pageResp, err := http.Get(fmt.Sprintf("%s/pages/%s", config.WikiURL, id))
+	pageReq, err := utils.NewRequest(c.Request.Context(), http.MethodGet, fmt.Sprintf("%s/pages/%s", config.WikiURL, id), nil)
+	if err != nil {
+		c.AbortWithError(http.StatusBadRequest, err)
+		return
+	}
+	pageResp, err := wikiClient.Do(pageReq)
 	if err != nil {
 		c.AbortWithError(http.StatusBadRequest, err)
 		return
@@ -45,7 +50,7 @@ func GetPage(c *gin.Context) {
 	}
 
 	// Fetch categories for this page
-	categories, _ := getPageCategories(page.UUID.String())
+	categories, _ := getPageCategories(c.Request.Context(), page.UUID.String())
 	page.Categories = categories
 
 	saved := c.Query("saved") == "true"
@@ -56,7 +61,7 @@ func GetPage(c *gin.Context) {
 
 func GetHome(c *gin.Context) {
 	c.Header("Content-Type", "text/html")
-	categories, err := getCategories()
+	categories, err := getCategories(c.Request.Context())
 	if err != nil {
 		categories = []utils.Category{}
 	}
@@ -70,12 +75,12 @@ func GetCategoryPages(c *gin.Context) {
 	c.Header("Content-Type", "text/html")
 	categorySlug := c.Query("category")
 
-	categories, err := getCategories()
+	categories, err := getCategories(c.Request.Context())
 	if err != nil {
 		categories = []utils.Category{}
 	}
 
-	pages, err := getPagesByCategory(categorySlug)
+	pages, err := getPagesByCategory(c.Request.Context(), categorySlug)
 	if err != nil {
 		pages = []utils.PageInfoPrev{}
 	}
@@ -110,13 +115,17 @@ func GetCategoryPages(c *gin.Context) {
 	component.Render(context.Background(), c.Writer)
 }
 
-func getPagesByCategory(category string) ([]utils.PageInfoPrev, error) {
+func getPagesByCategory(ctx context.Context, category string) ([]utils.PageInfoPrev, error) {
 	url := fmt.Sprintf("%s/pages", config.WikiURL)
 	if category != "" {
 		url = fmt.Sprintf("%s/pages?category=%s", config.WikiURL, category)
 	}
 
-	resp, err := http.Get(url)
+	req, err := utils.NewRequest(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +145,12 @@ func getPagesByCategory(category string) ([]utils.PageInfoPrev, error) {
 	return pages, nil
 }
 
-func getCategories() ([]utils.Category, error) {
-	resp, err := http.Get(fmt.Sprintf("%s/categories?tree=true", config.WikiURL))
+func getCategories(ctx context.Context) ([]utils.Category, error) {
+	req, err := utils.NewRequest(ctx, http.MethodGet, fmt.Sprintf("%s/categories?tree=true", config.WikiURL), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +195,12 @@ func flattenCategories(categories []utils.Category) []utils.CategoryFlat {
 	return result
 }
 
-func getPageCategories(pageId string) ([]utils.Category, error) {
-	resp, err := http.Get(fmt.Sprintf("%s/pages/%s/categories", config.WikiURL, pageId))
+func getPageCategories(ctx context.Context, pageId string) ([]utils.Category, error) {
+	req, err := utils.NewRequest(ctx, http.MethodGet, fmt.Sprintf("%s/pages/%s/categories", config.WikiURL, pageId), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +222,12 @@ func getPageCategories(pageId string) ([]utils.Category, error) {
 
 func GetEditPage(c *gin.Context) {
 	id := c.Param("id")
-	resp, err := http.Get(fmt.Sprintf("%s/pages/%s", config.WikiURL, id))
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodGet, fmt.Sprintf("%s/pages/%s", config.WikiURL, id), nil)
+	if err != nil {
+		c.AbortWithError(http.StatusBadRequest, err)
+		return
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		c.AbortWithError(http.StatusBadRequest, err)
 		return
