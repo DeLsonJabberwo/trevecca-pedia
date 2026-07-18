@@ -14,7 +14,6 @@ var ImageServiceURL string
 var AuthServiceURL string
 
 var ProxyClient = &http.Client{
-	Timeout: 10 * time.Second,
 	Transport: &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 10,

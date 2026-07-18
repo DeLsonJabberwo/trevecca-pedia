@@ -23,19 +23,13 @@ type IndexInfo struct {
 }
 
 var upstreamHTTPClient = &http.Client{
-	Timeout: 15 * time.Second,
 	Transport: &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		MaxIdleConns:          10,
 		MaxIdleConnsPerHost:   5,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
-		ExpectContinueTimeout: time.Second,
 	},
 }
-
-const maxIndexResponseBytes = 10 << 20
 
 func getIndexInfoBatch(ctx context.Context, index int, count int) ([]IndexInfo, error) {
 	url := fmt.Sprintf("%s/indexable-pages?index=%d&count=%d", config.WikiURL, index, count)
@@ -55,16 +49,9 @@ func getIndexInfoBatch(ctx context.Context, index int, count int) ([]IndexInfo, 
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("fetch index data: upstream returned status %d", res.StatusCode)
 	}
-	if res.ContentLength > maxIndexResponseBytes {
-		return nil, fmt.Errorf("read index data: upstream response exceeds limit")
-	}
-
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxIndexResponseBytes+1))
+	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read index data: %w", err)
-	}
-	if len(body) > maxIndexResponseBytes {
-		return nil, fmt.Errorf("read index data: upstream response exceeds limit")
 	}
 
 	var indexInfo []IndexInfo

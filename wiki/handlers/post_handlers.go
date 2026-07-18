@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -15,7 +16,7 @@ import (
 )
 
 func NewPageHandler(c *gin.Context) {
-	ctx := c.Request.Context()
+	ctx := context.Background()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -113,7 +114,7 @@ func NewPageHandler(c *gin.Context) {
 }
 
 func DeletePageHandler(c *gin.Context) {
-	ctx := c.Request.Context()
+	ctx := context.Background()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -165,7 +166,7 @@ func DeletePageHandler(c *gin.Context) {
 }
 
 func NewRevisionHandler(c *gin.Context) {
-	ctx := c.Request.Context()
+	ctx := context.Background()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)

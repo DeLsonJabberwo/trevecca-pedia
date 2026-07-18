@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 	"web/config"
 	"web/templates/components"
 	searchtemplates "web/templates/search"
@@ -22,7 +21,7 @@ type SearchResponse struct {
 	Results []string `json:"results"`
 }
 
-var httpClient = &http.Client{Timeout: 10 * time.Second}
+var httpClient = &http.Client{}
 
 func GetSearchPage(c *gin.Context) {
 	query := c.Query("q")

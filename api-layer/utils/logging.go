@@ -1,9 +1,11 @@
 package utils
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -74,15 +76,22 @@ func RequestCompletionLogger(logger *slog.Logger) gin.HandlerFunc {
 func StructuredRecovery(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
-			if recover() != nil {
+			if recovered := recover(); recovered != nil {
+				stack := string(debug.Stack())
 				if requestLogger, ok := c.Get(requestLoggerKey); ok {
 					if requestLogger, ok := requestLogger.(*slog.Logger); ok {
-						requestLogger.Error("request panic recovered")
+						requestLogger.Error("request panic recovered", "panic", recovered, "stack", stack)
+						if gin.IsDebugging() || os.Getenv("APP_ENV") == "development" {
+							fmt.Fprintf(gin.DefaultErrorWriter, "panic: %v\n%s", recovered, stack)
+						}
 						c.AbortWithStatus(http.StatusInternalServerError)
 						return
 					}
 				}
-				logger.Error("request panic recovered")
+				logger.Error("request panic recovered", "panic", recovered, "stack", stack)
+				if gin.IsDebugging() || os.Getenv("APP_ENV") == "development" {
+					fmt.Fprintf(gin.DefaultErrorWriter, "panic: %v\n%s", recovered, stack)
+				}
 				c.AbortWithStatus(http.StatusInternalServerError)
 			}
 		}()
