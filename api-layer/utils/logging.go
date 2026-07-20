@@ -1,7 +1,9 @@
 package utils
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,7 +14,12 @@ import (
 	"github.com/google/uuid"
 )
 
-const requestLoggerKey = "request_logger"
+const (
+	requestIDKey     = "request_id"
+	requestLoggerKey = "request_logger"
+)
+
+type requestIDContextKey struct{}
 
 func NewLogger() *slog.Logger {
 	environment := os.Getenv("APP_ENV")
@@ -46,7 +53,9 @@ func RequestCompletionLogger(logger *slog.Logger) gin.HandlerFunc {
 		if uuid.Validate(requestID) != nil {
 			requestID = uuid.NewString()
 		}
-		c.Header("X-Request-ID", requestID)
+		c.Writer.Header().Set("X-Request-ID", requestID)
+		c.Set(requestIDKey, requestID)
+		c.Request = c.Request.WithContext(ContextWithRequestID(c.Request.Context(), requestID))
 		requestLogger := logger.With("request_id", requestID)
 		c.Set(requestLoggerKey, requestLogger)
 
@@ -98,4 +107,24 @@ func StructuredRecovery(logger *slog.Logger) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+func ContextWithRequestID(ctx context.Context, requestID string) context.Context {
+	return context.WithValue(ctx, requestIDContextKey{}, requestID)
+}
+
+func RequestIDFromContext(ctx context.Context) string {
+	requestID, _ := ctx.Value(requestIDContextKey{}).(string)
+	return requestID
+}
+
+func NewRequest(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	if requestID := RequestIDFromContext(ctx); requestID != "" {
+		req.Header.Set("X-Request-ID", requestID)
+	}
+	return req, nil
 }

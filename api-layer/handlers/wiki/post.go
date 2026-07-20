@@ -2,11 +2,13 @@ package wiki
 
 import (
 	"api-layer/config"
+	"api-layer/utils"
 	"bytes"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -64,13 +66,12 @@ func PostNewPage(c *gin.Context) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, wikiURL, &body)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("X-Request-ID", c.Writer.Header().Get("X-Request-ID"))
 
 	// get response from request
 	resp, err := config.ProxyClient.Do(req)
@@ -82,6 +83,9 @@ func PostNewPage(c *gin.Context) {
 
 	c.Status(resp.StatusCode)
 	for k, vals := range resp.Header {
+		if strings.EqualFold(k, "X-Request-ID") {
+			continue
+		}
 		for _, v := range vals {
 			c.Writer.Header().Add(k, v)
 		}
@@ -112,13 +116,12 @@ func PostDeletePage(c *gin.Context) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, wikiURL, &body)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("X-Request-ID", c.Writer.Header().Get("X-Request-ID"))
 
 	// get response from request
 	resp, err := config.ProxyClient.Do(req)
@@ -130,6 +133,9 @@ func PostDeletePage(c *gin.Context) {
 
 	c.Status(resp.StatusCode)
 	for k, vals := range resp.Header {
+		if strings.EqualFold(k, "X-Request-ID") {
+			continue
+		}
 		for _, v := range vals {
 			c.Writer.Header().Add(k, v)
 		}
@@ -193,13 +199,12 @@ func PostPageRevision(c *gin.Context) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, wikiURL, &body)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("X-Request-ID", c.Writer.Header().Get("X-Request-ID"))
 
 	// get response from request
 	resp, err := config.ProxyClient.Do(req)
@@ -211,6 +216,9 @@ func PostPageRevision(c *gin.Context) {
 
 	c.Status(resp.StatusCode)
 	for k, vals := range resp.Header {
+		if strings.EqualFold(k, "X-Request-ID") {
+			continue
+		}
 		for _, v := range vals {
 			c.Writer.Header().Add(k, v)
 		}
@@ -228,13 +236,12 @@ func PostPageCategories(c *gin.Context) {
 	c.Request.Body.Close()
 
 	url := fmt.Sprintf("%s/pages/%s/categories", config.WikiServiceURL, id)
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, url, bytes.NewReader(body))
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Request-ID", c.Writer.Header().Get("X-Request-ID"))
 
 	resp, err := config.ProxyClient.Do(req)
 	if err != nil {

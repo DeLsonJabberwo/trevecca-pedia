@@ -13,7 +13,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const requestLoggerKey = "request_logger"
+const (
+	requestIDKey     = "request_id"
+	requestLoggerKey = "request_logger"
+)
 
 type requestIDContextKey struct{}
 
@@ -49,7 +52,8 @@ func RequestCompletionLogger(logger *slog.Logger) gin.HandlerFunc {
 		if uuid.Validate(requestID) != nil {
 			requestID = uuid.NewString()
 		}
-		c.Header("X-Request-ID", requestID)
+		c.Writer.Header().Set("X-Request-ID", requestID)
+		c.Set(requestIDKey, requestID)
 		c.Request = c.Request.WithContext(ContextWithRequestID(c.Request.Context(), requestID))
 		requestLogger := logger.With("request_id", requestID)
 		c.Set(requestLoggerKey, requestLogger)

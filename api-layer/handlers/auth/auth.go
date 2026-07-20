@@ -2,6 +2,7 @@ package auth
 
 import (
 	"api-layer/config"
+	"api-layer/utils"
 	"bytes"
 	"io"
 	"net/http"
@@ -96,11 +97,10 @@ func GetUser(c *gin.Context) {
 }
 
 func proxyRequest(c *gin.Context, method, url string, body io.Reader, forwardAuthorization bool) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(c.Request.Context(), method, url, body)
+	req, err := utils.NewRequest(c.Request.Context(), method, url, body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Request-ID", c.Writer.Header().Get("X-Request-ID"))
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

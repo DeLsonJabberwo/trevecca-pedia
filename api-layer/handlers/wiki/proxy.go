@@ -2,6 +2,7 @@ package wiki
 
 import (
 	"api-layer/config"
+	"api-layer/utils"
 	"io"
 	"net/http"
 
@@ -13,10 +14,9 @@ func proxyGet(c *gin.Context, url string) (*http.Response, error) {
 }
 
 func proxyRequest(c *gin.Context, method, url string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(c.Request.Context(), method, url, body)
+	req, err := utils.NewRequest(c.Request.Context(), method, url, body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Request-ID", c.Writer.Header().Get("X-Request-ID"))
 	return config.ProxyClient.Do(req)
 }

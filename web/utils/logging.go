@@ -14,7 +14,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const requestLoggerKey = "request_logger"
+const (
+	requestIDKey     = "request_id"
+	requestLoggerKey = "request_logger"
+)
 
 type requestIDContextKey struct{}
 
@@ -48,8 +51,9 @@ func RequestCompletionLogger(logger *slog.Logger) gin.HandlerFunc {
 			requestID = uuid.NewString()
 		}
 
-		c.Header("X-Request-ID", requestID)
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), requestIDContextKey{}, requestID))
+		c.Writer.Header().Set("X-Request-ID", requestID)
+		c.Set(requestIDKey, requestID)
+		c.Request = c.Request.WithContext(ContextWithRequestID(c.Request.Context(), requestID))
 		requestLogger := logger.With("request_id", requestID)
 		c.Set(requestLoggerKey, requestLogger)
 
@@ -108,8 +112,17 @@ func NewRequest(ctx context.Context, method, url string, body io.Reader) (*http.
 	if err != nil {
 		return nil, err
 	}
-	if requestID, ok := ctx.Value(requestIDContextKey{}).(string); ok {
+	if requestID := RequestIDFromContext(ctx); requestID != "" {
 		req.Header.Set("X-Request-ID", requestID)
 	}
 	return req, nil
+}
+
+func ContextWithRequestID(ctx context.Context, requestID string) context.Context {
+	return context.WithValue(ctx, requestIDContextKey{}, requestID)
+}
+
+func RequestIDFromContext(ctx context.Context) string {
+	requestID, _ := ctx.Value(requestIDContextKey{}).(string)
+	return requestID
 }
