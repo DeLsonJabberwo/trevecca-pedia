@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -9,14 +8,27 @@ import (
 	"time"
 	"wiki/database"
 	wikierrors "wiki/errors"
+	"wiki/middleware"
 	"wiki/requests"
 	"wiki/utils"
 
 	"github.com/gin-gonic/gin"
 )
 
+func trustedActor(c *gin.Context) (middleware.Actor, bool) {
+	actor, ok := middleware.ActorFromContext(c.Request.Context())
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized internal request"})
+	}
+	return actor, ok
+}
+
 func NewPageHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
+	actor, ok := trustedActor(c)
+	if !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -66,7 +78,7 @@ func NewPageHandler(c *gin.Context) {
 		})
 		return
 	}
-	newPageReq.Author = c.PostForm("author")
+	newPageReq.Author = actor.Email
 
 	newPageReq.Slug = c.PostForm("slug")
 	if newPageReq.Slug == "" {
@@ -114,7 +126,11 @@ func NewPageHandler(c *gin.Context) {
 }
 
 func DeletePageHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
+	actor, ok := trustedActor(c)
+	if !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -146,7 +162,7 @@ func DeletePageHandler(c *gin.Context) {
 		})
 		return
 	}
-	delReq.User = c.PostForm("user")
+	delReq.User = actor.Email
 
 	err = requests.DeletePage(ctx, db, dataDir, delReq)
 	if err != nil {
@@ -166,7 +182,11 @@ func DeletePageHandler(c *gin.Context) {
 }
 
 func NewRevisionHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
+	actor, ok := trustedActor(c)
+	if !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -223,7 +243,7 @@ func NewRevisionHandler(c *gin.Context) {
 		})
 		return
 	}
-	revReq.Author = c.PostForm("author")
+	revReq.Author = actor.Email
 
 	pageId, err := database.GetUUID(ctx, db, revReq.PageId)
 	if err != nil {

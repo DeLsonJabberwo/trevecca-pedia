@@ -38,6 +38,11 @@ func (c Config) DatabaseURL() string {
 func Load() (*Config, error) {
 	_ = godotenv.Load()
 
+	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
+	if jwtSecret == "" {
+		return nil, fmt.Errorf("JWT_SECRET is required")
+	}
+
 	config := &Config{
 		Port:        getEnv("PORT", "8083"),
 		DBURL:       getEnv("DATABASE_URL", ""),
@@ -46,7 +51,7 @@ func Load() (*Config, error) {
 		DBName:      getEnv("AUTH_DB_NAME", "auth"),
 		DBUser:      getEnv("AUTH_DB_USER", "auth_user"),
 		DBPassword:  getEnv("AUTH_DB_PASSWORD", "change_me_in_production"),
-		JWTSecret:   getEnv("JWT_SECRET", "your-super-secret-jwt-key-change-this-in-production"),
+		JWTSecret:   jwtSecret,
 		JWTExpHours: getEnvInt("JWT_EXP_HOURS", 24),
 		CORSOrigins: getEnvSlice("CORS_ORIGINS", []string{"http://localhost:3000", "http://localhost:5173"}),
 		DevSeed:     getEnvBool("DEV_SEED", false),

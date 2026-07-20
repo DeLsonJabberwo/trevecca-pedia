@@ -45,7 +45,6 @@ func PostNewPage(c *gin.Context) {
 
 	writer.WriteField("slug", c.PostForm("slug"))
 	writer.WriteField("name", c.PostForm("name"))
-	writer.WriteField("author", c.PostForm("author"))
 	writer.WriteField("archive_date", c.PostForm("archive_date"))
 
 	dstPart, err := writer.CreateFormFile("new_page", fileHeader.Filename)
@@ -69,6 +68,10 @@ func PostNewPage(c *gin.Context) {
 	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
@@ -109,7 +112,6 @@ func PostDeletePage(c *gin.Context) {
 	writer := multipart.NewWriter(&body)
 
 	writer.WriteField("slug", c.PostForm("slug"))
-	writer.WriteField("user", c.PostForm("user"))
 
 	if err := writer.Close(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to finalize multipart"})
@@ -119,6 +121,10 @@ func PostDeletePage(c *gin.Context) {
 	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
@@ -175,7 +181,6 @@ func PostPageRevision(c *gin.Context) {
 	writer := multipart.NewWriter(&body)
 
 	writer.WriteField("page_id", c.PostForm("page_id"))
-	writer.WriteField("author", c.PostForm("author"))
 
 	writer.WriteField("slug", c.PostForm("slug"))
 	writer.WriteField("name", c.PostForm("name"))
@@ -202,6 +207,10 @@ func PostPageRevision(c *gin.Context) {
 	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
@@ -239,6 +248,10 @@ func PostPageCategories(c *gin.Context) {
 	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")

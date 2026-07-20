@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"web/auth"
 	"web/config"
 	"web/utils"
 
@@ -16,23 +15,9 @@ import (
 func PostDeletePage(c *gin.Context) {
 	id := c.Param("id")
 
-	// Get user email from context (set by RequireRole middleware)
-	userValue, exists := c.Get("user")
-	if !exists {
-		c.Redirect(http.StatusFound, "/")
-		return
-	}
-
-	user, ok := userValue.(*auth.User)
-	if !ok {
-		c.Redirect(http.StatusFound, "/")
-		return
-	}
-
 	// Build form data
 	formData := url.Values{}
 	formData.Set("slug", id)
-	formData.Set("user", user.Email)
 
 	// Forward to API layer
 	req, err := utils.NewRequest(

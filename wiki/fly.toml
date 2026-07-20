@@ -37,3 +37,4 @@ primary_region = 'iad'
 # DATABASE_URL is automatically set when attaching the database:
 #   fly postgres attach --app trevecca-pedia-wiki --postgres-app trevecca-pedia-db
 # Falls back to individual WIKI_DB_* variables if DATABASE_URL is not set
+# WIKI_SERVICE_TOKEN must be set as a secret and match the API layer value.

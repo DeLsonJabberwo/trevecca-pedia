@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"net/http"
 	"wiki/database"
 	wikierrors "wiki/errors"
@@ -84,7 +83,10 @@ func GetPageCategoriesHandler(c *gin.Context) {
 }
 
 func SetPageCategoriesHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
+	if _, ok := trustedActor(c); !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)

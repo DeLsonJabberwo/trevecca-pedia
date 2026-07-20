@@ -23,6 +23,24 @@ func CreateRevision(ctx context.Context, db *sql.DB, tx *sql.Tx, dataDir string,
 	if err != nil {
 		return uuid.UUID{}, fmt.Errorf("GetUUID failed: %w", err)
 	}
+
+	// Read and lock the previous revision before the insert trigger replaces it.
+	var lastRevisionId *uuid.UUID
+	err = tx.QueryRowContext(ctx, `
+		SELECT last_revision_id FROM pages WHERE uuid=$1 FOR UPDATE;
+	`, pageUUID).Scan(&lastRevisionId)
+	if err != nil {
+		return uuid.UUID{}, err
+	}
+
+	var pageContent string
+	if lastRevisionId != nil {
+		pageContent, err = GetContentAtRevision(ctx, db, dataDir, pageUUID, *lastRevisionId)
+		if err != nil {
+			return uuid.UUID{}, err
+		}
+	}
+
 	var revUUID uuid.UUID
 	err = tx.QueryRowContext(ctx, `
 			INSERT INTO revisions (page_id, author, slug, name, archive_date, deleted_at)
@@ -31,24 +49,6 @@ func CreateRevision(ctx context.Context, db *sql.DB, tx *sql.Tx, dataDir string,
 			`, pageUUID, revReq.Author, revReq.Slug, revReq.Name, revReq.ArchiveDate, revReq.DeletedAt).Scan(&revUUID)
 	if err != nil {
 		return uuid.UUID{}, err
-	}
-
-	// Get the current last revision ID to reconstruct the content at that revision
-	var lastRevisionId *uuid.UUID
-	err = tx.QueryRowContext(ctx, `
-		SELECT last_revision_id FROM pages WHERE uuid=$1;
-	`, pageUUID).Scan(&lastRevisionId)
-	if err != nil {
-		return uuid.UUID{}, err
-	}
-
-	// Get the content at the last revision (or empty string if this is the first revision)
-	var pageContent string
-	if lastRevisionId != nil {
-		pageContent, err = GetContentAtRevision(ctx, db, dataDir, pageUUID, *lastRevisionId)
-		if err != nil {
-			return uuid.UUID{}, err
-		}
 	}
 
 	// create the diff and make the revision

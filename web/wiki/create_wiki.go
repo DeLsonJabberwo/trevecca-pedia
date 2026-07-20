@@ -40,14 +40,7 @@ func PostCreatePage(c *gin.Context) {
 		component.Render(context.Background(), c.Writer)
 	}
 
-	// Step 1 — resolve the authenticated user's email
-	authorEmail, authErr := resolveAuthorEmail(c)
-	if authErr != nil {
-		renderErr(authErr.Error())
-		return
-	}
-
-	// Step 2 — validate required fields
+	// Step 1 — validate required fields
 	if name == "" {
 		renderErr("Page title is required.")
 		return
@@ -61,20 +54,18 @@ func PostCreatePage(c *gin.Context) {
 		return
 	}
 
-	// Step 3 — build multipart form for the API layer
+	// Step 2 — build multipart form for the API layer
 	//
 	// API: POST /v1/wiki/pages/new
 	// Fields:
 	//   slug     — the page slug (lowercase kebab-case)
 	//   name     — the page display title
-	//   author   — user's email
 	//   new_page — the markdown content as a file upload
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 
 	writer.WriteField("slug", slug)
 	writer.WriteField("name", name)
-	writer.WriteField("author", authorEmail)
 
 	filePart, err := writer.CreateFormFile("new_page", "content.md")
 	if err != nil {
@@ -84,7 +75,7 @@ func PostCreatePage(c *gin.Context) {
 	filePart.Write([]byte(content))
 	writer.Close()
 
-	// Step 4 — send to API layer with Bearer auth
+	// Step 3 — send to API layer with Bearer auth
 	createURL := fmt.Sprintf("%s/pages/new", config.WikiURL)
 
 	token, _ := c.Cookie(authCookieName)
@@ -119,14 +110,14 @@ func PostCreatePage(c *gin.Context) {
 		return
 	}
 
-	// Step 5 — set categories for the new page (best effort - don't fail if this errors)
+	// Step 4 — set categories for the new page (best effort - don't fail if this errors)
 	selectedCategories := c.PostFormArray("categories")
 	if len(selectedCategories) > 0 {
 		token, _ := c.Cookie(authCookieName)
 		setPageCategories(c.Request.Context(), token, slug, selectedCategories)
 	}
 
-	// Step 6 — success, redirect to the new page
+	// Step 5 — success, redirect to the new page
 	c.Redirect(http.StatusFound, fmt.Sprintf("/pages/%s?saved=true", slug))
 }
 

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -65,12 +66,13 @@ func (j *JWTService) GenerateToken(userID uuid.UUID, email string, roles []strin
 // ValidateToken validates a JWT token and returns the claims
 func (j *JWTService) ValidateToken(tokenString string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-		// Verify signing method
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
 		return j.secret, nil
-	}, jwt.WithExpirationRequired()) // reject tokens that have no exp claim
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuer(j.issuer),
+		jwt.WithAudience(j.audience),
+	)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse token: %w", err)
@@ -81,18 +83,9 @@ func (j *JWTService) ValidateToken(tokenString string) (*Claims, error) {
 		return nil, fmt.Errorf("invalid token")
 	}
 
-	// Verify issuer and audience
-	if claims.Issuer != j.issuer {
-		return nil, fmt.Errorf("invalid issuer")
+	if claims.UserID == uuid.Nil || strings.TrimSpace(claims.Email) == "" {
+		return nil, fmt.Errorf("token is missing actor identity")
 	}
-
-	if len(claims.Audience) == 0 || claims.Audience[0] != j.audience {
-		return nil, fmt.Errorf("invalid audience")
-	}
-
-	// Expiration is validated by ParseWithClaims + WithExpirationRequired above.
-	// Do NOT add a manual "if claims.ExpiresAt != nil" check — the != nil guard
-	// silently accepts tokens with no exp claim.
 
 	return claims, nil
 }

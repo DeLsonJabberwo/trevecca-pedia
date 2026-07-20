@@ -26,7 +26,8 @@ This service starts an HTTP server on port `:2745`
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `JWT_SECRET` | Yes | (dev default) | Must match auth service JWT secret |
+| `JWT_SECRET` | Yes | None | Must match auth service JWT secret |
+| `WIKI_SERVICE_TOKEN` | Yes | None | Must match the wiki service token |
 
 ## Endpoints
 
@@ -44,6 +45,7 @@ This service starts an HTTP server on port `:2745`
 These endpoints require:
 - Valid JWT token in `Authorization: Bearer <token>` header
 - User must have the `contributor` role
+- Authorship is derived from the verified JWT; clients do not submit actor fields
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -72,7 +74,5 @@ curl -X POST http://localhost:2745/v1/wiki/pages/new \
   -H "Authorization: Bearer $TOKEN" \
   -F "slug=my-page" \
   -F "name=My Page" \
-  -F "author=dev@trevecca.edu" \
   -F "new_page=@content.md"
 ```
-

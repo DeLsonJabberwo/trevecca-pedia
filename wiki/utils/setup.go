@@ -104,3 +104,10 @@ func GetDataDir() string {
 	return filepath.Join("..", "wiki-fs")
 }
 
+func GetWikiServiceToken() string {
+	value := strings.TrimSpace(os.Getenv("WIKI_SERVICE_TOKEN"))
+	if value == "" {
+		panic("WIKI_SERVICE_TOKEN environment variable is required")
+	}
+	return value
+}

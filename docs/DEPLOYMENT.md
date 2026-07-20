@@ -76,6 +76,11 @@ fly apps create trevecca-pedia-wiki
 # Create volume for file storage (1GB)
 fly volumes create wiki_data --region iad --size 1 --app trevecca-pedia-wiki
 
+# Generate a service-to-service token and save it for the API layer setup.
+# The same value must be configured on both applications.
+openssl rand -base64 32
+fly secrets set WIKI_SERVICE_TOKEN="<shared-wiki-service-token>" --app trevecca-pedia-wiki
+
 # Deploy
 fly deploy
 ```
@@ -173,6 +178,10 @@ fly secrets set AUTH_SERVICE_URL="https://trevecca-pedia-auth.fly.dev" --app tre
 # Set JWT_SECRET so api-layer can validate tokens
 # IMPORTANT: Must match auth service JWT_SECRET
 fly secrets set JWT_SECRET="<shared-jwt-secret>" --app trevecca-pedia-api
+
+# Authenticate API-to-wiki mutation requests.
+# IMPORTANT: Must match the wiki service WIKI_SERVICE_TOKEN.
+fly secrets set WIKI_SERVICE_TOKEN="<shared-wiki-service-token>" --app trevecca-pedia-api
 
 # Deploy
 fly deploy
@@ -370,6 +379,7 @@ du -sh /index
 - `DATABASE_URL` - Database url (secret)
 - `WIKI_SERVICE_PORT` - Service port (9454)
 - `WIKI_DATA_DIR` - Data directory (/data)
+- `WIKI_SERVICE_TOKEN` - API-to-wiki authentication token (secret; must match api-layer)
 
 ### Auth Service
 - `DATABASE_URL` - Database url (secret)
@@ -388,4 +398,5 @@ du -sh /index
 - `SEARCH_SERVICE_URL` - Search service URL (secret)
 - `AUTH_SERVICE_URL` - Auth service URL (secret)
 - `JWT_SECRET` - JWT verification key (secret; must match auth service)
+- `WIKI_SERVICE_TOKEN` - API-to-wiki authentication token (secret; must match wiki)
 - `API_LAYER_PORT` - Service port (2745)

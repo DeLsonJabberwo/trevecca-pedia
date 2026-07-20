@@ -18,6 +18,7 @@ func main() {
 
 	// Validate required secrets at startup — fail fast before accepting traffic
 	_ = config.GetJWTSecret()
+	_ = config.GetWikiServiceToken()
 
 	mode := os.Getenv("GIN_MODE")
 	if mode == "" {

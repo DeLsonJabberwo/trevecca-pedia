@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"wiki/handlers"
+	"wiki/middleware"
 	"wiki/utils"
 
 	"github.com/gin-gonic/gin"
@@ -10,6 +11,7 @@ import (
 
 func main() {
 	logger := utils.NewLogger()
+	_ = utils.GetWikiServiceToken()
 
 	// utils import triggers .env loading via init()
 	// Ensure database is accessible
@@ -50,13 +52,14 @@ func main() {
 
 	// POST
 
-	r.POST("/pages/new", handlers.NewPageHandler)
-
-	r.POST("/pages/:id/delete", handlers.DeletePageHandler)
-
-	r.POST("/pages/:id/revisions", handlers.NewRevisionHandler)
-
-	r.POST("/pages/:id/categories", handlers.SetPageCategoriesHandler) // Requires auth
+	mutations := r.Group("/")
+	mutations.Use(middleware.RequireTrustedActor())
+	{
+		mutations.POST("/pages/new", handlers.NewPageHandler)
+		mutations.POST("/pages/:id/delete", handlers.DeletePageHandler)
+		mutations.POST("/pages/:id/revisions", handlers.NewRevisionHandler)
+		mutations.POST("/pages/:id/categories", handlers.SetPageCategoriesHandler)
+	}
 
 	// Use port from environment variable, default to 9454
 	port := os.Getenv("WIKI_SERVICE_PORT")

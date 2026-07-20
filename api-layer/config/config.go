@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -43,5 +45,17 @@ func GetEnv(key, defaultValue string) string {
 }
 
 func GetJWTSecret() string {
-	return GetEnv("JWT_SECRET", "your-super-secret-jwt-key-change-this-in-production")
+	return getRequiredEnv("JWT_SECRET")
+}
+
+func GetWikiServiceToken() string {
+	return getRequiredEnv("WIKI_SERVICE_TOKEN")
+}
+
+func getRequiredEnv(key string) string {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		panic(fmt.Sprintf("%s environment variable is required", key))
+	}
+	return value
 }
