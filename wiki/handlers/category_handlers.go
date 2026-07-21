@@ -84,7 +84,8 @@ func GetPageCategoriesHandler(c *gin.Context) {
 
 func SetPageCategoriesHandler(c *gin.Context) {
 	ctx := c.Request.Context()
-	if _, ok := trustedActor(c); !ok {
+	auditIdentity, ok := trustedAuditIdentity(c)
+	if !ok {
 		return
 	}
 	db, err := utils.GetDatabase()
@@ -112,7 +113,7 @@ func SetPageCategoriesHandler(c *gin.Context) {
 		return
 	}
 
-	err = database.SetPageCategories(ctx, db, id, categories)
+	err = database.SetPageCategories(ctx, db, id, categories, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {

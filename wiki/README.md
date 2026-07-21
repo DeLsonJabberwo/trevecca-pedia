@@ -24,6 +24,10 @@ This service starts an HTTP server on port `:9454`
 
 Wiki mutation routes accept only API-layer requests authenticated with the shared `WIKI_SERVICE_TOKEN`. The API layer supplies actor ID, email, roles, and request ID from verified JWT claims; callers must not submit actor fields in request bodies.
 
+Page mutations write immutable audit events in the same PostgreSQL transaction as the wiki state they describe. An audit insert failure rolls back the database mutation. Audit metadata is limited to page, revision, and category identifiers and metadata; page content and revision diffs are never recorded.
+
+PostgreSQL transactions cannot include the wiki volume. Page, revision, and snapshot files are written before the database commit and removed or restored on known failures, but that compensation is best-effort. A process or host failure between filesystem and database operations can still leave the volume and PostgreSQL out of sync.
+
 ## Endpoints to try
 
 - `/pages` - list of pages

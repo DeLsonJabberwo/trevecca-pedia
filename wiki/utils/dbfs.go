@@ -18,35 +18,13 @@ import (
 	"github.com/google/uuid"
 )
 
-func CreateRevision(ctx context.Context, db *sql.DB, tx *sql.Tx, dataDir string, revReq RevisionRequest) (uuid.UUID, error) {
-	pageUUID, err := database.GetUUID(ctx, db, revReq.PageId)
-	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("GetUUID failed: %w", err)
-	}
-
-	// Read and lock the previous revision before the insert trigger replaces it.
-	var lastRevisionId *uuid.UUID
-	err = tx.QueryRowContext(ctx, `
-		SELECT last_revision_id FROM pages WHERE uuid=$1 FOR UPDATE;
-	`, pageUUID).Scan(&lastRevisionId)
-	if err != nil {
-		return uuid.UUID{}, err
-	}
-
-	var pageContent string
-	if lastRevisionId != nil {
-		pageContent, err = GetContentAtRevision(ctx, db, dataDir, pageUUID, *lastRevisionId)
-		if err != nil {
-			return uuid.UUID{}, err
-		}
-	}
-
+func CreateRevision(ctx context.Context, tx *sql.Tx, dataDir string, pageID uuid.UUID, pageContent string, revReq RevisionRequest, author string) (uuid.UUID, error) {
 	var revUUID uuid.UUID
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 			INSERT INTO revisions (page_id, author, slug, name, archive_date, deleted_at)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			RETURNING uuid;
-			`, pageUUID, revReq.Author, revReq.Slug, revReq.Name, revReq.ArchiveDate, revReq.DeletedAt).Scan(&revUUID)
+			`, pageID, author, revReq.Slug, revReq.Name, revReq.ArchiveDate, revReq.DeletedAt).Scan(&revUUID)
 	if err != nil {
 		return uuid.UUID{}, err
 	}
@@ -58,129 +36,103 @@ func CreateRevision(ctx context.Context, db *sql.DB, tx *sql.Tx, dataDir string,
 	filename := fmt.Sprintf("%s_%s.txt", revReq.Slug, revUUID)
 	err = os.MkdirAll(filepath.Join(dataDir, "revisions"), 0755)
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("creating revisions directory: %w", err)
+		return revUUID, fmt.Errorf("creating revisions directory: %w", err)
 	}
 	err = os.WriteFile(filepath.Join(dataDir, "revisions", filename), []byte(diff), 0644)
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("writing revision file failed: %w", err)
+		return revUUID, fmt.Errorf("writing revision file failed: %w", err)
 	}
 
 	return revUUID, nil
 }
 
-func UpdatePage(ctx context.Context, db *sql.DB, tx *sql.Tx, dataDir string, revId uuid.UUID) error {
-	var revInfo database.RevInfo
-	err := tx.QueryRowContext(ctx, `
-		SELECT uuid, page_id, date_time, author, slug, name, archive_date, deleted_at
-		FROM revisions
-		WHERE uuid=$1;
-	`, revId).Scan(&revInfo.UUID, &revInfo.PageId, &revInfo.DateTime, &revInfo.Author,
-		&revInfo.Slug, &revInfo.Name, &revInfo.ArchiveDate, &revInfo.DeletedAt)
-	if err != nil {
-		return err
-	}
-	var currSlug string
-	err = tx.QueryRowContext(ctx, `
-		SELECT slug FROM pages WHERE uuid=$1;
-	`, revInfo.PageId).Scan(&currSlug)
-	if err != nil {
-		return err
-	}
-	contentAtRev, err := GetContentAtRevision(ctx, db, dataDir, *revInfo.PageId, revId)
-	if err != nil {
-		return wikierrors.DatabaseFilesystemError(err)
-	}
-
-	_, err = tx.ExecContext(ctx, `
+func UpdatePage(ctx context.Context, tx *sql.Tx, dataDir string, pageID, revID uuid.UUID, currentSlug string, revReq RevisionRequest) (bool, error) {
+	_, err := tx.ExecContext(ctx, `
 		UPDATE pages
 		SET slug=$1, name=$2, archive_date=$3, deleted_at=$4
 		WHERE uuid=$5;
-	`, revInfo.Slug, revInfo.Name, revInfo.ArchiveDate, revInfo.DeletedAt, revInfo.PageId)
+	`, revReq.Slug, revReq.Name, revReq.ArchiveDate, revReq.DeletedAt, pageID)
 	if err != nil {
-		return wikierrors.DatabaseError(err)
+		return false, wikierrors.DatabaseError(err)
 	}
 
-	if revInfo.Slug != currSlug {
-		err = os.Rename(filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", currSlug)),
-			filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", revInfo.Slug)))
+	pageFilesTouched := false
+	if revReq.Slug != currentSlug {
+		err = os.Rename(filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", currentSlug)),
+			filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", revReq.Slug)))
 		if err != nil {
-			return err
+			return false, err
 		}
+		pageFilesTouched = true
 		revs, err := tx.QueryContext(ctx, `
 			SELECT uuid FROM revisions WHERE page_id=$1;
-		`, revInfo.PageId)
+		`, pageID)
 		if err != nil {
-			return err
+			return pageFilesTouched, err
 		}
 		defer revs.Close()
 		for revs.Next() {
 			var currRevId uuid.UUID
 			err = revs.Scan(&currRevId)
 			if err != nil {
-				return err
+				return pageFilesTouched, err
 			}
-			if currRevId == *revInfo.UUID {
+			if currRevId == revID {
 				continue
 			}
-			err = os.Rename(filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", currSlug, currRevId)),
-				filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", revInfo.Slug, currRevId)))
+			err = os.Rename(filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", currentSlug, currRevId)),
+				filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", revReq.Slug, currRevId)))
 			if err != nil {
-				return err
+				return pageFilesTouched, err
 			}
+		}
+		if err := revs.Err(); err != nil {
+			return pageFilesTouched, err
 		}
 		revs.Close()
 		snaps, err := tx.QueryContext(ctx, `
 			SELECT uuid FROM snapshots WHERE page=$1;
-		`, revInfo.PageId)
+		`, pageID)
 		if err != nil {
-			return err
+			return pageFilesTouched, err
 		}
 		defer snaps.Close()
 		for snaps.Next() {
 			var currSnapId uuid.UUID
 			err = snaps.Scan(&currSnapId)
 			if err != nil {
-				return err
+				return pageFilesTouched, err
 			}
-			err = os.Rename(filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", currSlug, currSnapId)),
-				filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", revInfo.Slug, currSnapId)))
+			err = os.Rename(filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", currentSlug, currSnapId)),
+				filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", revReq.Slug, currSnapId)))
 			if err != nil {
-				return err
+				return pageFilesTouched, err
 			}
+		}
+		if err := snaps.Err(); err != nil {
+			return pageFilesTouched, err
 		}
 		snaps.Close()
 	}
 
-	pageFilename := fmt.Sprintf("%s.md", revInfo.Slug)
+	pageFilename := fmt.Sprintf("%s.md", revReq.Slug)
 	pageFilepath := filepath.Join(dataDir, "pages", pageFilename)
-	err = os.WriteFile(pageFilepath, []byte(contentAtRev), 0644)
+	pageFilesTouched = true
+	err = os.WriteFile(pageFilepath, []byte(revReq.NewContent), 0644)
 	if err != nil {
-		return wikierrors.FilesystemError(err)
+		return pageFilesTouched, wikierrors.FilesystemError(err)
 	}
 
-	return nil
+	return pageFilesTouched, nil
 }
 
-func CreateSnapshot(ctx context.Context, db *sql.DB, tx *sql.Tx, dataDir string, pageId uuid.UUID, revId uuid.UUID) (uuid.UUID, error) {
+func CreateSnapshot(ctx context.Context, tx *sql.Tx, dataDir string, pageID, revID uuid.UUID, pageSlug, content string) (uuid.UUID, error) {
 	var snapUUID uuid.UUID
 	err := tx.QueryRowContext(ctx, `
 			INSERT INTO snapshots (page, revision)
 			VALUES ($1, $2)
 			RETURNING uuid;
-			`, pageId, revId).Scan(&snapUUID)
-	if err != nil {
-		return uuid.UUID{}, err
-	}
-
-	snapContent, err := GetContentAtRevision(ctx, db, dataDir, pageId, revId)
-	if err != nil {
-		return uuid.UUID{}, err
-	}
-
-	var pageSlug string
-	err = tx.QueryRowContext(ctx, `
-		SELECT slug FROM pages WHERE uuid=$1;
-	`, pageId).Scan(&pageSlug)
+			`, pageID, revID).Scan(&snapUUID)
 	if err != nil {
 		return uuid.UUID{}, err
 	}
@@ -188,11 +140,11 @@ func CreateSnapshot(ctx context.Context, db *sql.DB, tx *sql.Tx, dataDir string,
 	filename := fmt.Sprintf("%s_%s.md", pageSlug, snapUUID)
 	err = os.MkdirAll(filepath.Join(dataDir, "snapshots"), 0755)
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("creating snapshots directory: %w", err)
+		return snapUUID, fmt.Errorf("creating snapshots directory: %w", err)
 	}
-	err = os.WriteFile(filepath.Join(dataDir, "snapshots", filename), []byte(snapContent), 0644)
+	err = os.WriteFile(filepath.Join(dataDir, "snapshots", filename), []byte(content), 0644)
 	if err != nil {
-		return uuid.UUID{}, err
+		return snapUUID, err
 	}
 
 	return snapUUID, nil

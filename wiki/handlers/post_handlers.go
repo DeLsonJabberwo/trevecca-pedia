@@ -13,6 +13,7 @@ import (
 	"wiki/utils"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 func trustedActor(c *gin.Context) (middleware.Actor, bool) {
@@ -23,9 +24,30 @@ func trustedActor(c *gin.Context) (middleware.Actor, bool) {
 	return actor, ok
 }
 
+func trustedAuditIdentity(c *gin.Context) (database.AuditIdentity, bool) {
+	actor, ok := trustedActor(c)
+	if !ok {
+		return database.AuditIdentity{}, false
+	}
+
+	requestID, err := uuid.Parse(utils.RequestIDFromContext(c.Request.Context()))
+	if err != nil || requestID == uuid.Nil {
+		werr := wikierrors.InternalError(errors.New("validated request ID missing from context"))
+		utils.LogServerError(c, "read_audit_identity", werr)
+		c.AbortWithStatusJSON(werr.Code, gin.H{"error": werr.Details})
+		return database.AuditIdentity{}, false
+	}
+
+	return database.AuditIdentity{
+		ActorID:    actor.ID,
+		ActorEmail: actor.Email,
+		RequestID:  requestID,
+	}, true
+}
+
 func NewPageHandler(c *gin.Context) {
 	ctx := c.Request.Context()
-	actor, ok := trustedActor(c)
+	auditIdentity, ok := trustedAuditIdentity(c)
 	if !ok {
 		return
 	}
@@ -78,8 +100,6 @@ func NewPageHandler(c *gin.Context) {
 		})
 		return
 	}
-	newPageReq.Author = actor.Email
-
 	newPageReq.Slug = c.PostForm("slug")
 	if newPageReq.Slug == "" {
 		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
@@ -110,7 +130,7 @@ func NewPageHandler(c *gin.Context) {
 
 	newPageReq.Content = string(newPageBytes)
 
-	err = utils.CreateNewPage(ctx, db, dataDir, newPageReq)
+	err = utils.CreateNewPage(ctx, db, dataDir, newPageReq, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
@@ -127,7 +147,7 @@ func NewPageHandler(c *gin.Context) {
 
 func DeletePageHandler(c *gin.Context) {
 	ctx := c.Request.Context()
-	actor, ok := trustedActor(c)
+	auditIdentity, ok := trustedAuditIdentity(c)
 	if !ok {
 		return
 	}
@@ -162,9 +182,7 @@ func DeletePageHandler(c *gin.Context) {
 		})
 		return
 	}
-	delReq.User = actor.Email
-
-	err = requests.DeletePage(ctx, db, dataDir, delReq)
+	err = requests.DeletePage(ctx, db, dataDir, delReq, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
@@ -183,7 +201,7 @@ func DeletePageHandler(c *gin.Context) {
 
 func NewRevisionHandler(c *gin.Context) {
 	ctx := c.Request.Context()
-	actor, ok := trustedActor(c)
+	auditIdentity, ok := trustedAuditIdentity(c)
 	if !ok {
 		return
 	}
@@ -243,8 +261,6 @@ func NewRevisionHandler(c *gin.Context) {
 		})
 		return
 	}
-	revReq.Author = actor.Email
-
 	pageId, err := database.GetUUID(ctx, db, revReq.PageId)
 	if err != nil {
 		var werr wikierrors.WikiError
@@ -320,7 +336,7 @@ func NewRevisionHandler(c *gin.Context) {
 
 	revReq.NewContent = string(newPageBytes)
 
-	err = requests.PostRevision(ctx, db, dataDir, revReq)
+	err = requests.PostRevision(ctx, db, dataDir, revReq, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {

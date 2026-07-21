@@ -109,3 +109,47 @@ If you get NOT NULL constraint errors after adding columns but before populating
 
 - `001_master_to_metadata.sql` - Migration script (idempotent, safe to run multiple times)
 - `rollback_001_metadata_to_master.sql` - Rollback script (destructive - removes columns)
+
+## Migration 003: Immutable Audit Events
+
+Apply the audit migration before deploying wiki code that writes audit events:
+
+```bash
+psql $DATABASE_URL -f wiki-db/migrations/003_immutable_audit_events.sql
+```
+
+Verify the table columns and indexes:
+
+```sql
+SELECT column_name, data_type, is_nullable
+FROM information_schema.columns
+WHERE table_name = 'audit_events'
+ORDER BY ordinal_position;
+
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE tablename = 'audit_events'
+ORDER BY indexname;
+```
+
+Verify that persisted events are append-only. Each statement below must fail with `audit_events is append-only`:
+
+```sql
+BEGIN;
+UPDATE audit_events SET event_type = event_type;
+ROLLBACK;
+
+BEGIN;
+DELETE FROM audit_events;
+ROLLBACK;
+
+BEGIN;
+TRUNCATE audit_events;
+ROLLBACK;
+```
+
+Rollback is destructive and permanently removes all audit history:
+
+```bash
+psql $DATABASE_URL -f wiki-db/migrations/rollback_003_immutable_audit_events.sql
+```

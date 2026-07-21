@@ -3,7 +3,10 @@ package database
 import (
 	"context"
 	"database/sql"
+	"slices"
+	"sort"
 	"strings"
+	"time"
 	wikierrors "wiki/errors"
 )
 
@@ -191,24 +194,10 @@ func GetPageCategories(ctx context.Context, db *sql.DB, pageId string) ([]Catego
 	return cats, nil
 }
 
-func SetPageCategories(ctx context.Context, db *sql.DB, pageId string, categorySlugs []string) error {
+func SetPageCategories(ctx context.Context, db *sql.DB, pageId string, categorySlugs []string, auditIdentity AuditIdentity) error {
 	pageUUID, err := GetUUID(ctx, db, pageId)
 	if err != nil {
 		return wikierrors.PageNotFound()
-	}
-
-	var catIDs []int
-	seen := make(map[int]struct{}, len(categorySlugs))
-	for _, slug := range categorySlugs {
-		cat, err := GetCategoryBySlugPath(ctx, db, slug)
-		if err != nil {
-			return err
-		}
-		if _, ok := seen[cat.ID]; ok {
-			continue
-		}
-		seen[cat.ID] = struct{}{}
-		catIDs = append(catIDs, cat.ID)
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
@@ -216,6 +205,80 @@ func SetPageCategories(ctx context.Context, db *sql.DB, pageId string, categoryS
 		return wikierrors.DatabaseError(err)
 	}
 	defer tx.Rollback()
+
+	var deletedAt *time.Time
+	err = tx.QueryRowContext(ctx, `
+		SELECT deleted_at FROM pages WHERE uuid = $1 FOR UPDATE;
+	`, pageUUID).Scan(&deletedAt)
+	if err != nil {
+		return wikierrors.DatabaseError(err)
+	}
+	if deletedAt != nil {
+		return wikierrors.PageDeleted()
+	}
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT c.path
+		FROM categories c
+		JOIN page_categories pc ON pc.category = c.id
+		WHERE pc.page_id = $1
+		ORDER BY c.path;
+	`, pageUUID)
+	if err != nil {
+		return wikierrors.DatabaseError(err)
+	}
+
+	beforeSlugs := make([]string, 0)
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			rows.Close()
+			return wikierrors.DatabaseError(err)
+		}
+		beforeSlugs = append(beforeSlugs, computeFullSlug(path))
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return wikierrors.DatabaseError(err)
+	}
+	rows.Close()
+	sort.Strings(beforeSlugs)
+
+	var catIDs []int
+	afterSlugs := make([]string, 0, len(categorySlugs))
+	seen := make(map[int]struct{}, len(categorySlugs))
+	for _, slug := range categorySlugs {
+		if !isValidSlugPath(slug) {
+			return wikierrors.InvalidCatSlug()
+		}
+
+		ltreePath := "root." + strings.Join(strings.Split(slug, "/"), ".")
+		var categoryID int
+		var path string
+		err = tx.QueryRowContext(ctx, `
+			SELECT id, path
+			FROM categories
+			WHERE path = $1::ltree
+			FOR SHARE;
+		`, ltreePath).Scan(&categoryID, &path)
+		if err == sql.ErrNoRows {
+			return wikierrors.CategoryNotFound()
+		}
+		if err != nil {
+			return wikierrors.DatabaseError(err)
+		}
+		if _, ok := seen[categoryID]; ok {
+			continue
+		}
+		seen[categoryID] = struct{}{}
+		catIDs = append(catIDs, categoryID)
+		afterSlugs = append(afterSlugs, computeFullSlug(path))
+	}
+	sort.Strings(afterSlugs)
+
+	if slices.Equal(beforeSlugs, afterSlugs) {
+		return nil
+	}
 
 	_, err = tx.ExecContext(ctx, `
 		DELETE FROM page_categories
@@ -235,7 +298,18 @@ func SetPageCategories(ctx context.Context, db *sql.DB, pageId string, categoryS
 		}
 	}
 
-	return tx.Commit()
+	err = RecordPageCategoriesChanged(ctx, tx, auditIdentity, pageUUID, PageCategoriesChangedAuditMetadata{
+		Before: beforeSlugs,
+		After:  afterSlugs,
+	})
+	if err != nil {
+		return wikierrors.DatabaseError(err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return wikierrors.DatabaseError(err)
+	}
+	return nil
 }
 
 func isValidSlugPath(path string) bool {
