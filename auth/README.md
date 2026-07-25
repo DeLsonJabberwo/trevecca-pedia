@@ -84,6 +84,7 @@ air .
 PORT=8083 \
 DATABASE_URL="postgres://auth_user:<your-db-password>@localhost:5433/auth?sslmode=disable" \
 JWT_SECRET="dev-secret-key-change-in-production-please" \
+AUDIT_HMAC_KEY="separate-random-audit-key-at-least-32-characters" \
 JWT_EXP_HOURS=24 \
 CORS_ORIGINS="http://localhost:3000,http://localhost:5173,http://localhost:8080" \
 DEV_SEED=true \
@@ -103,6 +104,7 @@ The service starts on port `8083`. With `DEV_SEED=true` it automatically creates
 | `PORT` | No | `8083` | HTTP server port |
 | `DATABASE_URL` | Yes | — | PostgreSQL connection string |
 | `JWT_SECRET` | Yes | — | Secret key for signing JWTs |
+| `AUDIT_HMAC_KEY` | Yes | — | Separate key (32+ characters) for attempted-email fingerprints |
 | `JWT_EXP_HOURS` | No | `24` | Token expiration in hours |
 | `CORS_ORIGINS` | No | `localhost:3000,5173,8080` | Comma-separated allowed origins |
 | `DEV_SEED` | No | `false` | Create dev user on startup (dev only) |
@@ -185,6 +187,20 @@ Tokens are signed with **HS256** and contain:
 | `exp` | Now + `JWT_EXP_HOURS` |
 
 The `JWT_SECRET` must be shared with any other service that validates tokens locally (e.g. the API layer).
+
+## Authentication Audit Events
+
+Successful registration and login activity is written to the auth database before a successful response is returned. User creation, contributor-role assignment, and `auth.user.registered` are committed in one transaction. If the audit insert fails, registration rolls back. Successful login also fails closed if `auth.login.succeeded` cannot be recorded.
+
+Rejected attempts use `auth.login.failed` and `auth.registration.denied`. They retain a request ID, coarse reason, and HMAC-SHA256 fingerprint of the normalized attempted email. They never retain plaintext attempted emails, passwords, password hashes, JWTs, request bodies, Authorization headers, or cookies. Identical event/fingerprint/reason combinations are limited to one stored event per five minutes, all failure writes are capped at 100 per minute, and retained events expire after 30 days.
+
+Configure a daily database job to enforce failure-event retention:
+
+```sql
+SELECT purge_expired_auth_audit_events();
+```
+
+Do not reuse `JWT_SECRET` as `AUDIT_HMAC_KEY`. Rotating `AUDIT_HMAC_KEY` prevents new failures from being correlated with fingerprints written under the prior key.
 
 ## Granting Access (Email Whitelist)
 

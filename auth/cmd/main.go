@@ -49,6 +49,11 @@ func main() {
 
 	// Initialize JWT service
 	jwtService := auth.NewJWTService(cfg.JWTSecret, cfg.JWTExpHours)
+	fingerprinter, err := auth.NewEmailFingerprinter(cfg.AuditHMACKey)
+	if err != nil {
+		logger.Error("audit configuration unavailable")
+		os.Exit(1)
+	}
 
 	// Seed dev user if configured
 	if cfg.DevSeed {
@@ -72,7 +77,7 @@ func main() {
 	}
 	gin.SetMode(mode)
 
-	router := httphandler.SetupRouter(dataStore, jwtService, cfg.CORSOrigins, logger)
+	router := httphandler.SetupRouter(dataStore, jwtService, fingerprinter, cfg.CORSOrigins, logger)
 
 	// Start server
 	if err := router.Run(":" + cfg.Port); err != nil {
