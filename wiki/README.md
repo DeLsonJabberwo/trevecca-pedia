@@ -22,7 +22,7 @@ air .
 
 This service starts an HTTP server on port `:9454`
 
-Wiki mutation routes accept only API-layer requests authenticated with the shared `WIKI_SERVICE_TOKEN`. The API layer supplies actor ID, email, roles, and request ID from verified JWT claims; callers must not submit actor fields in request bodies.
+Wiki mutation routes accept only API-layer requests authenticated with the shared `WIKI_SERVICE_TOKEN`. The API layer supplies actor ID, email, and roles from verified JWT claims and forwards the request ID created or accepted by request middleware; callers must not submit actor fields in request bodies.
 
 Page mutations write immutable audit events in the same PostgreSQL transaction as the wiki state they describe. An audit insert failure rolls back the database mutation. Audit metadata is limited to page, revision, and category identifiers and metadata; page content and revision diffs are never recorded.
 

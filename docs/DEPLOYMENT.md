@@ -2,6 +2,8 @@
 
 This guide covers deploying the Trevecca Pedia application to fly.io with persistent storage volumes.
 
+Read the [Logging and Audit Policy](./LOGGING_AND_AUDIT.md) before deploying audit migrations, granting production data access, or configuring long-term log export.
+
 ## Architecture Overview
 
 ```
@@ -137,11 +139,15 @@ fly apps create trevecca-pedia-auth
 # openssl rand -base64 32
 fly secrets set JWT_SECRET="<shared-jwt-secret>" --app trevecca-pedia-auth
 
+# Use a separate key for HMAC fingerprints in rejected auth audit events.
+# Do not reuse JWT_SECRET. The value must be at least 32 characters.
+fly secrets set AUDIT_HMAC_KEY="<separate-audit-hmac-key>" --app trevecca-pedia-auth
+
 # Deploy
 fly deploy
 ```
 
-**Note:** The auth service will start but won't be able to handle requests until the database is attached in step 4.
+**Note:** The auth service requires both `JWT_SECRET` and `AUDIT_HMAC_KEY` at startup. It will not become healthy or handle requests until the database is attached in step 4.
 
 ## 4. Configure Auth Database
 
@@ -158,6 +164,27 @@ cd ../auth-db
 chmod +x setup-db.sh
 ./setup-db.sh trevecca-pedia-db trevecca_pedia_auth
 ```
+
+The setup scripts are for a fresh database. PostgreSQL initialization files do not migrate an existing deployment. For an existing Fly Postgres database, back up the database and apply the numbered audit migrations before deploying application code that writes audit events:
+
+```bash
+# Run from the repository root so psql can resolve the migration path.
+fly postgres connect --app trevecca-pedia-db --database trevecca_pedia_wiki
+```
+
+```sql
+\i wiki-db/migrations/003_immutable_audit_events.sql
+```
+
+```bash
+fly postgres connect --app trevecca-pedia-db --database trevecca_pedia_auth
+```
+
+```sql
+\i auth-db/migrations/002_immutable_auth_audit_events.sql
+```
+
+Verify the audit table columns, indexes, immutability triggers, auth purge function, and one controlled event in each database before considering the deployment complete. Follow the exact verification and rollback procedure in the [Logging and Audit Policy](./LOGGING_AND_AUDIT.md#existing-database-deployment). Do not run either audit rollback while current application code is deployed; both rollback scripts permanently delete retained audit history.
 
 ## 5. Deploy API Layer (Initial)
 
@@ -375,6 +402,11 @@ du -sh /index
 
 ## Environment Variables Summary
 
+### Common Logging Variables
+- `APP_ENV` - Deployment environment included in every structured log (`production` on Fly.io)
+- `LOG_LEVEL` - Minimum structured log level (`INFO` by default; use `DEBUG` only temporarily)
+- `GIN_MODE` - Gin runtime mode (`release` on Fly.io)
+
 ### Wiki Service
 - `DATABASE_URL` - Database url (secret)
 - `WIKI_SERVICE_PORT` - Service port (9454)
@@ -385,6 +417,7 @@ du -sh /index
 - `DATABASE_URL` - Database url (secret)
 - `PORT` - Service port (8083)
 - `JWT_SECRET` - JWT signing key (secret; must match api-layer)
+- `AUDIT_HMAC_KEY` - Separate 32+ character HMAC key for rejected-attempt email fingerprints (secret; must not reuse `JWT_SECRET`)
 - `JWT_EXP_HOURS` - Token expiration (hours)
 - `CORS_ORIGINS` - Allowed origins (optional; secret)
 - `DEV_SEED` - Dev user seeding (false in prod)

@@ -25,6 +25,8 @@ Inside each service directory is a `README.md` for info on deploying and using t
 We also have a more streamlined Docker Compose setup for local development.  There are a lot of services involved, so we highly recommend it.
 You can read more about it in our [Development Docs](./docs/DEVELOPMENT.md).
 
+Production logging, audit retention, access, redaction, and migration operations are defined in the [Logging and Audit Policy](./docs/LOGGING_AND_AUDIT.md).
+
 ## Common Tools
 
 You will have to install these in order to run the services.
@@ -81,5 +83,4 @@ OR
 Install Bun from [https://bun.com/](https://bun.com/)
 
 ---
-
 
