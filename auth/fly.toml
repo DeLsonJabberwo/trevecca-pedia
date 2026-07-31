@@ -30,6 +30,7 @@ primary_region = 'iad'
 
 # Secrets to be set via `fly secrets set`:
 # - JWT_SECRET (must match api-layer JWT_SECRET)
+# - AUDIT_HMAC_KEY (separate stable value of at least 32 characters)
 # - CORS_ORIGINS (optional)
 #
 # DATABASE_URL is automatically set when attaching Fly Postgres:

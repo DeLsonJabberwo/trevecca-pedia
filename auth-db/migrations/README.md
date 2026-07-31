@@ -91,13 +91,7 @@ Apply the audit migration before deploying auth service code that writes audit e
 psql $DATABASE_URL -f auth-db/migrations/002_immutable_auth_audit_events.sql
 ```
 
-The migration records permanent successful registration and login events. Failed login and denied registration events contain only a keyed email fingerprint, a coarse reason, and a request ID. They expire after 30 days, identical event/fingerprint/reason combinations are written at most once every five minutes, and all failure writes are capped at 100 per minute.
-
-Run the retention function from a daily scheduled database job:
-
-```sql
-SELECT purge_expired_auth_audit_events();
-```
+The migration records permanent successful registration and login events. Failed login and denied registration events also have indefinite retention and contain only a keyed email fingerprint, a coarse reason, and a request ID. Identical event/fingerprint/reason combinations are written at most once every five minutes, and all failure writes are capped at 100 per minute.
 
 Verify the table, indexes, and append-only protections:
 
@@ -117,7 +111,7 @@ DELETE FROM audit_events;
 TRUNCATE audit_events;
 ```
 
-Each mutation statement must fail with `audit_events is append-only`. Expired failure and denial events can only be removed through `purge_expired_auth_audit_events()`.
+Each mutation statement must fail with `audit_events is append-only`.
 
 Rollback is destructive and removes all retained auth audit history:
 

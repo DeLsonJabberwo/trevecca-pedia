@@ -96,6 +96,8 @@ fly deploy
 - **Size:** 1GB
 - **Region:** iad
 
+Fly volumes are local to one Machine and are not automatically replicated. The wiki service does not implement filesystem replication, so production must run a single wiki Machine with the canonical `wiki_data` volume. Do not clone or scale the wiki Machine without first moving these files to shared storage or adding an application-level replication design.
+
 ## 2. Deploy Database
 
 For production with automatic failover, create 2 machines (primary + replica):
@@ -184,7 +186,7 @@ fly postgres connect --app trevecca-pedia-db --database trevecca_pedia_auth
 \i auth-db/migrations/002_immutable_auth_audit_events.sql
 ```
 
-Verify the audit table columns, indexes, immutability triggers, auth purge function, and one controlled event in each database before considering the deployment complete. Follow the exact verification and rollback procedure in the [Logging and Audit Policy](./LOGGING_AND_AUDIT.md#existing-database-deployment). Do not run either audit rollback while current application code is deployed; both rollback scripts permanently delete retained audit history.
+Verify the audit table columns, indexes, immutability triggers, and one controlled event in each database before considering the deployment complete. Follow the exact verification and rollback procedure in the [Logging and Audit Policy](./LOGGING_AND_AUDIT.md#existing-database-deployment). Do not run either audit rollback while current application code is deployed; both rollback scripts permanently delete retained audit history.
 
 ## 5. Deploy API Layer (Initial)
 
@@ -286,48 +288,36 @@ fly deploy
 
 ## Volume Backup Strategy
 
-**Important:** Fly.io volumes are persistent but not automatically backed up. Data loss can occur if the volume is deleted or corrupted.
+Fly.io creates automatic daily block-level snapshots for each volume. The current production volumes use Fly's default five-day retention. These snapshots are volume-specific, may not contain the latest writes, and should not be the only backup for important data. This repository does not contain a GitHub Actions backup workflow or external backup automation.
 
-### Automated Backups with GitHub Actions
+Before a deployment that changes persistent behavior, list every stateful volume and record its ID:
 
-A GitHub Actions workflow automatically creates daily snapshots at 2 AM UTC and retains the 30 most recent snapshots.
-
-**Prerequisites:**
-1. Add your Fly.io API token to GitHub Secrets:
-   - Get token: `fly auth token` (run locally)
-   - Go to your GitHub repo → Settings → Secrets and variables → Actions
-   - Create a new secret named `FLY_API_TOKEN` with your token
-
-2. **GitHub Issue Notifications:** When backups fail, the workflow automatically creates a GitHub Issue with the `backup-failure` label. You'll receive notifications if you're watching the repository. The issue includes a link to the failed run and details about which jobs failed.
-
-**The workflow (`.github/workflows/backup.yml`) will:**
-- Create daily snapshots for both `wiki_data` and `search_index` volumes
-- Automatically delete snapshots older than 30 days
-- Create a GitHub Issue on failure (prevents duplicate issues - adds comment to existing)
-- Can be run manually via "Run workflow" button
-
-**Manual snapshots** (before major changes):
 ```bash
-# Create snapshot
-fly volumes snapshots create wiki_data --app trevecca-pedia-wiki
-fly volumes snapshots create search_index --app trevecca-pedia-search
-
-# List snapshots
-fly volumes snapshots list wiki_data --app trevecca-pedia-wiki
-fly volumes snapshots list search_index --app trevecca-pedia-search
+fly volumes list --app trevecca-pedia-db
+fly volumes list --app trevecca-pedia-wiki
+fly volumes list --app trevecca-pedia-search
 ```
 
-**View backup status:**
-```bash
-# Check recent snapshots
-fly volumes snapshots list wiki_data --app trevecca-pedia-wiki
-fly volumes snapshots list search_index --app trevecca-pedia-search
+Create an on-demand snapshot by volume ID. Snapshot every active PostgreSQL and wiki volume; the search index can be rebuilt from wiki data:
 
-# View workflow runs
-# Go to your GitHub repo → Actions → Daily Volume Backup
+```bash
+fly volumes snapshots create <volume-id> --app <app-name>
 ```
 
-**Note:** This uses GitHub Actions free tier (2,000 minutes/month). Each backup run takes ~2-3 minutes, so well within free limits.
+List and record the resulting snapshot IDs:
+
+```bash
+fly volumes snapshots list <volume-id> --app <app-name>
+```
+
+For database migrations, also create a logical backup of each PostgreSQL database and verify that the dump can be read by `pg_restore --list`. A volume snapshot restores the whole PostgreSQL volume, while separate logical dumps provide database-level recovery.
+
+To change automatic snapshot retention, update each volume explicitly and confirm the result with `fly volumes show`:
+
+```bash
+fly volumes update <volume-id> --snapshot-retention <days> --app <app-name>
+fly volumes show <volume-id> --app <app-name>
+```
 
 ### Recovery Procedures
 
@@ -335,23 +325,20 @@ fly volumes snapshots list search_index --app trevecca-pedia-search
 
 **Find the snapshot ID:**
 ```bash
-# List available snapshots
-fly volumes snapshots list wiki_data --app trevecca-pedia-wiki
-fly volumes snapshots list search_index --app trevecca-pedia-search
+fly volumes list --app <app-name>
+fly volumes snapshots list <volume-id> --app <app-name>
 ```
 
 **Restore from snapshot:**
 ```bash
-# For wiki data
-fly volumes create wiki_data --snapshot-id <snapshot-id> --region iad --size 1 --app trevecca-pedia-wiki
-
-# For search index  
-fly volumes create search_index --snapshot-id <snapshot-id> --region iad --size 1 --app trevecca-pedia-search
+fly volumes create <volume-name> --snapshot-id <snapshot-id> --region iad --size <size-gb> --app <app-name>
 ```
+
+The restored volume must be at least as large as the source volume. Restore into a new volume, verify its contents, and only then attach it to a replacement Machine. PostgreSQL recovery must follow Fly's Postgres snapshot restore procedure rather than attaching a raw restored volume to a running database Machine.
 
 **Or let search service rebuild automatically:**
 - Search service will automatically rebuild its index on startup
-- No backup needed for search index volume
+- The search index volume does not need to be restored when wiki data is intact
 
 ## Storage Usage Monitoring
 

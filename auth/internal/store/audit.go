@@ -49,8 +49,8 @@ func (s *Store) RecordLoginSucceeded(ctx context.Context, userID, requestID uuid
 }
 
 // RecordSecurityFailure records at most one matching attempt per five-minute window
-// and caps all failure writes at 100 per minute. Events expire after 30 days and
-// never contain a plaintext attempted email.
+// and caps all failure writes at 100 per minute. Events never contain a plaintext
+// attempted email.
 func (s *Store) RecordSecurityFailure(ctx context.Context, eventType string, requestID uuid.UUID, emailFingerprint, reason string) error {
 	if eventType != AuditEventLoginFailed && eventType != AuditEventRegistrationDenied {
 		return fmt.Errorf("invalid failure audit event type")
@@ -78,9 +78,9 @@ func (s *Store) RecordSecurityFailure(ctx context.Context, eventType string, req
 
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO audit_events (
-			event_type, request_id, email_fingerprint, reason, expires_at
+			event_type, request_id, email_fingerprint, reason
 		)
-		SELECT $1, $2, $3, $4, clock_timestamp() + INTERVAL '30 days'
+		SELECT $1, $2, $3, $4
 		WHERE NOT EXISTS (
 			SELECT 1
 			FROM audit_events

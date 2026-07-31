@@ -11,7 +11,7 @@ TreveccaPedia produces two different classes of observability data. They are not
 | Operational logs | JSON `slog` records written to stdout and captured by Fly.io | Service health, request tracing, and incident diagnosis | No | Fly.io searchable logs currently retain 7 days |
 | Wiki audit events | `audit_events` in the wiki PostgreSQL database | Durable attribution of wiki mutations | Yes | Indefinite |
 | Successful auth audit events | `audit_events` in the auth PostgreSQL database | Durable registration and successful-login history | Yes | Indefinite |
-| Rejected auth audit events | `audit_events` in the auth PostgreSQL database | Rate-conscious security history for failed login and denied registration | Yes, subject to documented suppression limits | 30 days |
+| Rejected auth audit events | `audit_events` in the auth PostgreSQL database | Rate-conscious security history for failed login and denied registration | Yes, subject to documented suppression limits | Indefinite |
 
 Operational logs must never be used as the authoritative audit trail. A missing Fly.io log does not mean that an action did not occur. Durable audit events are stored by the service that owns the state mutation.
 
@@ -132,22 +132,16 @@ User creation, contributor-role assignment, and `auth.user.registered` commit in
 
 | Event | Allowed reasons | Retention |
 |-------|-----------------|-----------|
-| `auth.login.failed` | `invalid_credentials` | 30 days |
-| `auth.registration.denied` | `domain_not_allowed`, `not_whitelisted`, `already_registered` | 30 days |
+| `auth.login.failed` | `invalid_credentials` | Indefinite |
+| `auth.registration.denied` | `domain_not_allowed`, `not_whitelisted`, `already_registered` | Indefinite |
 
-Rejected events store a request ID, coarse reason, expiration time, and an HMAC-SHA256 fingerprint of the normalized attempted email. They do not store a subject user ID or plaintext attempted email. `AUDIT_HMAC_KEY` must be separate from `JWT_SECRET`, at least 32 characters, and treated as a production secret.
+Rejected events store a request ID, coarse reason, and an HMAC-SHA256 fingerprint of the normalized attempted email. They do not store a subject user ID or plaintext attempted email. `AUDIT_HMAC_KEY` must be separate from `JWT_SECRET`, at least 32 characters, and treated as a production secret.
 
 The fingerprint is pseudonymous rather than anonymous. Someone with the HMAC key can test candidate email addresses. Rotating the key prevents new events from being correlated with old fingerprints because the schema does not store a key version.
 
 Identical event, fingerprint, and reason combinations are stored at most once per five-minute window. All rejected-event writes are capped globally at 100 per minute. These controls protect database availability but mean that the rejected-event audit trail can be incomplete. Rejected-event writes are best effort and do not replace the original authentication response when persistence fails.
 
-A named operator must schedule this function at least daily:
-
-```sql
-SELECT purge_expired_auth_audit_events();
-```
-
-The purge deletes only expired rows with an `expires_at` value. Successful registration and login events have no expiration and are retained indefinitely.
+All authentication audit events are retained indefinitely. Operators must monitor audit table and index growth against available PostgreSQL storage. Any future deletion or finite-retention policy requires a reviewed migration and an approved process for preserving required evidence.
 
 ## Access Policy
 
@@ -248,12 +242,6 @@ WHERE event_object_schema = 'public' AND event_object_table = 'audit_events'
 ORDER BY trigger_name, event_manipulation;
 ```
 
-In the auth database, also verify the purge function:
-
-```sql
-SELECT to_regprocedure('purge_expired_auth_audit_events()');
-```
-
 Deploy application writers only after these checks match the migration definitions. After deployment, perform one controlled successful authentication action and one controlled wiki mutation. Record the returned `X-Request-ID`, locate the operational logs, and query the corresponding audit database:
 
 ```sql
@@ -272,11 +260,10 @@ The audit migrations are additive, so prefer rolling application code back while
 If database rollback is unavoidable:
 
 1. Stop or roll back application code that writes audit events.
-2. Stop the auth retention job.
-3. Export and protect any audit history that must be retained.
-4. Confirm the rollback is approved by a named production/security operator.
-5. Run the database-specific rollback script.
-6. Verify service behavior after rollback.
+2. Export and protect any audit history that must be retained.
+3. Confirm the rollback is approved by a named production/security operator.
+4. Run the database-specific rollback script.
+5. Verify service behavior after rollback.
 
 The rollback scripts are destructive:
 
