@@ -1,11 +1,13 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"search/config"
+	"search/logging"
 	"time"
 
 	"github.com/blevesearch/bleve/v2"
@@ -13,30 +15,49 @@ import (
 )
 
 type IndexInfo struct {
-	Slug         string     `json:"slug"`
-	Name         string     `json:"name"`
-	LastModified time.Time 	`json:"last_modified"`
-	ArchiveDate  time.Time 	`json:"archive_date"`
-	Content      string     `json:"content"`
+	Slug         string    `json:"slug"`
+	Name         string    `json:"name"`
+	LastModified time.Time `json:"last_modified"`
+	ArchiveDate  time.Time `json:"archive_date"`
+	Content      string    `json:"content"`
 }
 
-func getIndexInfoBatch(index int, count int) ([]IndexInfo, error) {
+var upstreamHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          10,
+		MaxIdleConnsPerHost:   5,
+		IdleConnTimeout:       90 * time.Second,
+	},
+}
+
+func getIndexInfoBatch(ctx context.Context, index int, count int) ([]IndexInfo, error) {
 	url := fmt.Sprintf("%s/indexable-pages?index=%d&count=%d", config.WikiURL, index, count)
-	res, err := http.Get(url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create index request: %w", err)
+	}
+	if requestID := logging.RequestIDFromContext(ctx); requestID != "" {
+		req.Header.Set("X-Request-ID", requestID)
+	}
+
+	res, err := upstreamHTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch index data: %w", err)
 	}
 	defer res.Body.Close()
-
+	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("fetch index data: upstream returned status %d", res.StatusCode)
+	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read index data: %w", err)
 	}
 
 	var indexInfo []IndexInfo
 	err = json.Unmarshal(body, &indexInfo)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decode index data: %w", err)
 	}
 
 	return indexInfo, nil

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"web/config"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -22,7 +23,7 @@ func GetUserFromContext(c *gin.Context) (*User, error) {
 		return nil, nil // Not authenticated
 	}
 
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, config.AuthURL+"/me", nil)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodGet, config.AuthURL+"/me", nil)
 	if err != nil {
 		return nil, err
 	}

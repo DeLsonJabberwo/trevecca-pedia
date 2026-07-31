@@ -23,14 +23,14 @@ func GetPageHistory(c *gin.Context) {
 	revId := c.Param("revId")
 
 	// Get current page data
-	page, err := fetchPageData(id)
+	page, err := fetchPageData(c.Request.Context(), id)
 	if err != nil {
 		c.AbortWithError(http.StatusBadRequest, err)
 		return
 	}
 
 	// Get revisions - fetch more to ensure we can find previous revision for older entries
-	revisions, err := fetchRevisions(id, 0, 20)
+	revisions, err := fetchRevisions(c.Request.Context(), id, 0, 20)
 	if err != nil {
 		c.AbortWithError(http.StatusBadRequest, err)
 		return
@@ -42,7 +42,7 @@ func GetPageHistory(c *gin.Context) {
 
 	if revId != "" {
 		// Fetch specific revision
-		currentRevision, err = fetchRevision(id, revId)
+		currentRevision, err = fetchRevision(c.Request.Context(), id, revId)
 		if err != nil {
 			c.AbortWithError(http.StatusBadRequest, err)
 			return
@@ -58,7 +58,7 @@ func GetPageHistory(c *gin.Context) {
 		// Show the most recent revision (first in the list since sorted newest first)
 		if len(revisions) > 0 {
 			// Fetch the full revision content since the list endpoint may not include it
-			currentRevision, err = fetchRevision(id, revisions[0].UUID.String())
+			currentRevision, err = fetchRevision(c.Request.Context(), id, revisions[0].UUID.String())
 			if err != nil {
 				c.AbortWithError(http.StatusBadRequest, err)
 				return
@@ -73,7 +73,7 @@ func GetPageHistory(c *gin.Context) {
 		if rev.UUID != nil && *rev.UUID == currentRevision.UUID && i < len(revisions)-1 {
 			// Fetch the full previous revision content since the list doesn't include it
 			prevRevId := revisions[i+1].UUID.String()
-			prevRev, err := fetchRevision(id, prevRevId)
+			prevRev, err := fetchRevision(c.Request.Context(), id, prevRevId)
 			if err == nil {
 				previousRevision = &prevRev
 			}
@@ -117,14 +117,14 @@ func GetTimelinePartial(c *gin.Context) {
 		index, _ = strconv.Atoi(indexStr)
 	}
 
-	revisions, err := fetchRevisions(id, index, 20)
+	revisions, err := fetchRevisions(c.Request.Context(), id, index, 20)
 	if err != nil {
 		c.AbortWithError(http.StatusBadRequest, err)
 		return
 	}
 
 	// Get total count for numbering
-	totalRevisions, _ := fetchRevisions(id, 0, 1000)
+	totalRevisions, _ := fetchRevisions(c.Request.Context(), id, 0, 1000)
 	totalCount := len(totalRevisions)
 
 	// Convert new types to deprecated Revision type for template compatibility
@@ -135,8 +135,12 @@ func GetTimelinePartial(c *gin.Context) {
 }
 
 // fetchPageData gets page data from API
-func fetchPageData(id string) (utils.Page, error) {
-	resp, err := http.Get(fmt.Sprintf("%s/pages/%s", config.WikiURL, id))
+func fetchPageData(ctx context.Context, id string) (utils.Page, error) {
+	req, err := utils.NewRequest(ctx, http.MethodGet, fmt.Sprintf("%s/pages/%s", config.WikiURL, id), nil)
+	if err != nil {
+		return utils.Page{}, err
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		return utils.Page{}, err
 	}
@@ -157,9 +161,13 @@ func fetchPageData(id string) (utils.Page, error) {
 }
 
 // fetchRevisions gets revision list from API
-func fetchRevisions(id string, index, count int) ([]utils.RevisionList, error) {
+func fetchRevisions(ctx context.Context, id string, index, count int) ([]utils.RevisionList, error) {
 	url := fmt.Sprintf("%s/pages/%s/revisions?index=%d&count=%d", config.WikiURL, id, index, count)
-	resp, err := http.Get(url)
+	req, err := utils.NewRequest(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -180,9 +188,13 @@ func fetchRevisions(id string, index, count int) ([]utils.RevisionList, error) {
 }
 
 // fetchRevision gets a specific revision from API
-func fetchRevision(id, revId string) (utils.RevisionDetail, error) {
+func fetchRevision(ctx context.Context, id, revId string) (utils.RevisionDetail, error) {
 	url := fmt.Sprintf("%s/pages/%s/revisions/%s", config.WikiURL, id, revId)
-	resp, err := http.Get(url)
+	req, err := utils.NewRequest(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return utils.RevisionDetail{}, err
+	}
+	resp, err := wikiClient.Do(req)
 	if err != nil {
 		return utils.RevisionDetail{}, err
 	}

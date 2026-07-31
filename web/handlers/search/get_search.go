@@ -1,10 +1,10 @@
 package search
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -21,13 +21,15 @@ type SearchResponse struct {
 	Results []string `json:"results"`
 }
 
+var httpClient = &http.Client{}
+
 func GetSearchPage(c *gin.Context) {
 	query := c.Query("q")
 
 	var pages []utils.PageInfoPrev
 
 	if query != "" {
-		searchResults, err := searchPages(query)
+		searchResults, err := searchPages(c.Request.Context(), query)
 		if err == nil {
 			pages = searchResults
 		}
@@ -38,8 +40,12 @@ func GetSearchPage(c *gin.Context) {
 	component.Render(c.Request.Context(), c.Writer)
 }
 
-func searchPages(query string) ([]utils.PageInfoPrev, error) {
-	searchResp, err := http.Get(fmt.Sprintf("%s/search?q=%s", config.SearchURL, url.QueryEscape(query)))
+func searchPages(ctx context.Context, query string) ([]utils.PageInfoPrev, error) {
+	req, err := utils.NewRequest(ctx, http.MethodGet, fmt.Sprintf("%s/search?q=%s", config.SearchURL, url.QueryEscape(query)), nil)
+	if err != nil {
+		return nil, err
+	}
+	searchResp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -47,14 +53,12 @@ func searchPages(query string) ([]utils.PageInfoPrev, error) {
 
 	searchBody, err := io.ReadAll(searchResp.Body)
 	if err != nil {
-		log.Printf("Error reading search response body: %v", err)
 		return nil, err
 	}
 
 	var searchResponse SearchResponse
 	err = json.Unmarshal(searchBody, &searchResponse)
 	if err != nil {
-		log.Printf("Error unmarshaling search response: %v, body: %s", err, string(searchBody))
 		return nil, err
 	}
 
@@ -63,7 +67,11 @@ func searchPages(query string) ([]utils.PageInfoPrev, error) {
 	}
 
 	slugsParam := strings.Join(searchResponse.Results, ",")
-	wikiResp, err := http.Get(fmt.Sprintf("%s/pages?slugs=%s", config.WikiURL, url.QueryEscape(slugsParam)))
+	req, err = utils.NewRequest(ctx, http.MethodGet, fmt.Sprintf("%s/pages?slugs=%s", config.WikiURL, url.QueryEscape(slugsParam)), nil)
+	if err != nil {
+		return nil, err
+	}
+	wikiResp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

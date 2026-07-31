@@ -22,12 +22,16 @@ primary_region = 'iad'
 # Environment variables (non-sensitive)
 [env]
   API_LAYER_PORT = "2745"
+  APP_ENV = "production"
+  GIN_MODE = "release"
+  LOG_LEVEL = "info"
 
 # Secrets to be set via `fly secrets set`
 # DO NOT commit actual values here
 # Run these commands after deploying wiki and search services:
 #   fly secrets set WIKI_SERVICE_URL="https://trevecca-pedia-wiki.fly.dev"
 #   fly secrets set SEARCH_SERVICE_URL="https://trevecca-pedia-search.fly.dev"
+#   fly secrets set WIKI_SERVICE_TOKEN="<shared-wiki-service-token>"
 #
 # Note: Using external URLs (https://...) instead of internal (.internal:port)
 # ensures that auto_start_machines works correctly. Internal requests bypass

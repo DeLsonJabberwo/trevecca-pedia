@@ -1,4 +1,4 @@
-# Database Migration Guide: Add Moderator Role
+# Auth Database Migration Guide
 
 ## Overview
 This migration adds the 'moderator' role to the roles table to enable future moderation features.
@@ -82,3 +82,42 @@ After successful migration:
 ## Files
 
 - `001_add_moderator_role.sql` - Migration script (idempotent, safe to run multiple times)
+
+## Immutable Authentication Audit Events
+
+Apply the audit migration before deploying auth service code that writes audit events:
+
+```bash
+psql $DATABASE_URL -f auth-db/migrations/002_immutable_auth_audit_events.sql
+```
+
+The migration records permanent successful registration and login events. Failed login and denied registration events also have indefinite retention and contain only a keyed email fingerprint, a coarse reason, and a request ID. Identical event/fingerprint/reason combinations are written at most once every five minutes, and all failure writes are capped at 100 per minute.
+
+Verify the table, indexes, and append-only protections:
+
+```sql
+SELECT column_name, data_type, is_nullable
+FROM information_schema.columns
+WHERE table_name = 'audit_events'
+ORDER BY ordinal_position;
+
+SELECT indexname
+FROM pg_indexes
+WHERE tablename = 'audit_events'
+ORDER BY indexname;
+
+UPDATE audit_events SET event_type = event_type;
+DELETE FROM audit_events;
+TRUNCATE audit_events;
+```
+
+Each mutation statement must fail with `audit_events is append-only`.
+
+Rollback is destructive and removes all retained auth audit history:
+
+```bash
+psql $DATABASE_URL -f auth-db/migrations/rollback_002_immutable_auth_audit_events.sql
+```
+
+- `002_immutable_auth_audit_events.sql` - Existing-database audit migration
+- `rollback_002_immutable_auth_audit_events.sql` - Destructive audit rollback

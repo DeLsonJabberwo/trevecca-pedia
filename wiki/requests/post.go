@@ -9,7 +9,6 @@ import (
 	"time"
 	"wiki/database"
 	wikierrors "wiki/errors"
-	"wiki/filesystem"
 	"wiki/utils"
 
 	"github.com/aymanbagabas/go-udiff"
@@ -54,15 +53,26 @@ func revertRenames(ctx context.Context, db *sql.DB, dataDir string, pageId uuid.
 	}
 }
 
-func cleanupRevisionFailure(ctx context.Context, db *sql.DB, dataDir string, pageId uuid.UUID, revId uuid.UUID, originalSlug, newSlug, pageContent string, prevLastRevision *uuid.UUID) {
-	revertRenames(ctx, db, dataDir, pageId, originalSlug, newSlug)
-
-	revNewPath := filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", newSlug, revId))
-	revOldPath := filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", originalSlug, revId))
-	_ = os.Remove(revNewPath)
-	if originalSlug != newSlug {
-		_ = os.Remove(revOldPath)
+func cleanupRevisionFailure(ctx context.Context, db *sql.DB, dataDir string, pageId, revId, snapshotID uuid.UUID, originalSlug, newSlug, pageContent string, pageFilesTouched bool) {
+	if revId != uuid.Nil {
+		revNewPath := filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", newSlug, revId))
+		revOldPath := filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", originalSlug, revId))
+		_ = os.Remove(revNewPath)
+		if originalSlug != newSlug {
+			_ = os.Remove(revOldPath)
+		}
 	}
+	if snapshotID != uuid.Nil {
+		_ = os.Remove(filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", newSlug, snapshotID)))
+		if originalSlug != newSlug {
+			_ = os.Remove(filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", originalSlug, snapshotID)))
+		}
+	}
+	if !pageFilesTouched {
+		return
+	}
+
+	revertRenames(ctx, db, dataDir, pageId, originalSlug, newSlug)
 
 	originalPagePath := filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", originalSlug))
 	newPagePath := filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", newSlug))
@@ -71,40 +81,12 @@ func cleanupRevisionFailure(ctx context.Context, db *sql.DB, dataDir string, pag
 		_ = os.Remove(newPagePath)
 	}
 	_ = os.WriteFile(originalPagePath, []byte(pageContent), 0644)
-
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return
-	}
-	defer tx.Rollback()
-	_, _ = tx.ExecContext(ctx, `
-		UPDATE pages
-		SET last_revision_id=$1
-		WHERE uuid=$2;
-	`, prevLastRevision, pageId)
-	_, _ = tx.ExecContext(ctx, `
-		DELETE FROM revisions
-		WHERE uuid=$1;
-	`, revId)
-	_ = tx.Commit()
 }
 
-func DeletePage(ctx context.Context, db *sql.DB, dataDir string, delReq utils.DeletePageRequest) error {
+func DeletePage(ctx context.Context, db *sql.DB, dataDir string, delReq utils.DeletePageRequest, auditIdentity database.AuditIdentity) error {
 	pageUUID, err := database.GetUUID(ctx, db, delReq.Slug)
 	if err != nil {
 		return wikierrors.DatabaseError(err)
-	}
-	pageInfo, err := database.GetPageInfo(ctx, db, pageUUID)
-	if err != nil {
-		return wikierrors.DatabaseError(err)
-	}
-
-	pageDeleted, err := database.GetPageDeleted(ctx, db, pageInfo.UUID)
-	if err != nil {
-		return wikierrors.DatabaseError(err)
-	}
-	if pageDeleted {
-		return wikierrors.PageDeleted()
 	}
 
 	// remove from database
@@ -114,15 +96,32 @@ func DeletePage(ctx context.Context, db *sql.DB, dataDir string, delReq utils.De
 	}
 	defer tx.Rollback()
 
-	var deletedAt *time.Time
+	var pageSlug, pageName string
+	var archiveDate, existingDeletedAt *time.Time
+	err = tx.QueryRowContext(ctx, `
+		SELECT slug, name, archive_date, deleted_at
+		FROM pages
+		WHERE uuid = $1
+		FOR UPDATE;
+	`, pageUUID).Scan(&pageSlug, &pageName, &archiveDate, &existingDeletedAt)
+	if err != nil {
+		return wikierrors.DatabaseError(err)
+	}
+	if existingDeletedAt != nil {
+		return wikierrors.PageDeleted()
+	}
+
+	var deletedAt time.Time
 	err = tx.QueryRowContext(ctx, `
 		UPDATE pages
 		SET deleted_at=NOW()
-		WHERE uuid=$1
+		WHERE uuid=$1 AND deleted_at IS NULL
 		RETURNING deleted_at;
-	`, pageInfo.UUID).Scan(&deletedAt)
+	`, pageUUID).Scan(&deletedAt)
+	if err == sql.ErrNoRows {
+		return wikierrors.PageDeleted()
+	}
 	if err != nil {
-		tx.Rollback()
 		return wikierrors.DatabaseError(err)
 	}
 
@@ -131,120 +130,172 @@ func DeletePage(ctx context.Context, db *sql.DB, dataDir string, delReq utils.De
 			INSERT INTO revisions (page_id, author, slug, name, archive_date, deleted_at)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			RETURNING uuid;
-			`, pageInfo.UUID, delReq.User, pageInfo.Slug, pageInfo.Name, pageInfo.ArchiveDate, deletedAt).
+			`, pageUUID, auditIdentity.ActorEmail, pageSlug, pageName, archiveDate, deletedAt).
 		Scan(&revId)
 	if err != nil {
 		return wikierrors.DatabaseError(err)
 	}
 
 	// Create diff with empty change
-	pageContent, err := filesystem.GetPageContent(ctx, db, dataDir, pageUUID)
+	pagePath := filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", pageSlug))
+	pageBytes, err := os.ReadFile(pagePath)
 	if err != nil {
-		tx.Rollback()
 		return wikierrors.FilesystemError(err)
 	}
+	pageContent := string(pageBytes)
 	// Create a diff showing no changes (old == new)
-	pageFilename := fmt.Sprintf("%s.md", pageInfo.Slug)
+	pageFilename := fmt.Sprintf("%s.md", pageSlug)
 	diff := udiff.Unified(pageFilename, pageFilename, pageContent, pageContent)
 	// Write the revision file
-	filename := fmt.Sprintf("%s_%s.txt", pageInfo.Slug, revId)
+	filename := fmt.Sprintf("%s_%s.txt", pageSlug, revId)
+	revisionPath := filepath.Join(dataDir, "revisions", filename)
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(revisionPath)
+		}
+	}()
 	err = os.MkdirAll(filepath.Join(dataDir, "revisions"), 0755)
 	if err != nil {
-		tx.Rollback()
 		return wikierrors.FilesystemError(err)
 	}
-	err = os.WriteFile(filepath.Join(dataDir, "revisions", filename), []byte(diff), 0644)
+	err = os.WriteFile(revisionPath, []byte(diff), 0644)
 	if err != nil {
-		tx.Rollback()
 		return wikierrors.FilesystemError(err)
+	}
+
+	err = database.RecordPageDeleted(ctx, tx, auditIdentity, pageUUID, database.PageDeletedAuditMetadata{
+		AuditedPageMetadata: database.AuditedPageMetadata{
+			Slug:        pageSlug,
+			Name:        pageName,
+			ArchiveDate: archiveDate,
+		},
+		RevisionID: revId,
+		DeletedAt:  deletedAt,
+	})
+	if err != nil {
+		return wikierrors.DatabaseError(err)
 	}
 
 	err = tx.Commit()
 	if err != nil {
-		os.Remove(filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", pageInfo.Slug, revId)))
 		return wikierrors.DatabaseError(err)
 	}
+	committed = true
 	return nil
 }
 
-func PostRevision(ctx context.Context, db *sql.DB, dataDir string, revReq utils.RevisionRequest) error {
-	var err error
-
+func PostRevision(ctx context.Context, db *sql.DB, dataDir string, revReq utils.RevisionRequest, auditIdentity database.AuditIdentity) error {
 	pageId, err := database.GetUUID(ctx, db, revReq.PageId)
 	if err != nil {
 		return wikierrors.DatabaseError(err)
 	}
-	var pageSlug string
-	var prevLastRevision *uuid.UUID
-	err = db.QueryRowContext(ctx, `
-		SELECT slug, last_revision_id FROM pages WHERE uuid=$1;
-	`, pageId).Scan(&pageSlug, &prevLastRevision)
+
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return wikierrors.DatabaseError(err)
 	}
-	originalSlug := pageSlug
-	pageContent, err := filesystem.GetPageContent(ctx, db, dataDir, pageId)
+
+	var originalSlug, originalName string
+	var originalArchiveDate, deletedAt *time.Time
+	err = tx.QueryRowContext(ctx, `
+		SELECT slug, name, archive_date, deleted_at
+		FROM pages
+		WHERE uuid = $1
+		FOR UPDATE;
+	`, pageId).Scan(&originalSlug, &originalName, &originalArchiveDate, &deletedAt)
 	if err != nil {
+		_ = tx.Rollback()
+		return wikierrors.DatabaseError(err)
+	}
+	if deletedAt != nil {
+		_ = tx.Rollback()
+		return wikierrors.PageDeleted()
+	}
+
+	pagePath := filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", originalSlug))
+	pageBytes, err := os.ReadFile(pagePath)
+	if err != nil {
+		_ = tx.Rollback()
 		return wikierrors.FilesystemError(err)
 	}
+	pageContent := string(pageBytes)
 
-	revisionTx, err := db.BeginTx(ctx, nil)
+	var missingRevisionCount int
+	err = tx.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM revisions r
+		WHERE r.page_id = $1
+		AND r.date_time > COALESCE((
+			SELECT snapshot_revision.date_time
+			FROM snapshots s
+			JOIN revisions snapshot_revision ON snapshot_revision.uuid = s.revision
+			WHERE s.page = $1
+			ORDER BY snapshot_revision.date_time DESC
+			LIMIT 1
+		), '-infinity'::timestamp);
+	`, pageId).Scan(&missingRevisionCount)
 	if err != nil {
-		return err
+		_ = tx.Rollback()
+		return wikierrors.DatabaseError(err)
 	}
-	defer revisionTx.Rollback()
-	revId, err := utils.CreateRevision(ctx, db, revisionTx, dataDir, revReq)
+
+	var revId, snapshotID uuid.UUID
+	revisionFileTouched := false
+	pageFilesTouched := false
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if revisionFileTouched || pageFilesTouched {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			cleanupRevisionFailure(cleanupCtx, db, dataDir, pageId, revId, snapshotID, originalSlug, revReq.Slug, pageContent, pageFilesTouched)
+			cancel()
+		}
+		_ = tx.Rollback()
+	}()
+
+	revId, err = utils.CreateRevision(ctx, tx, dataDir, pageId, pageContent, revReq, auditIdentity.ActorEmail)
+	if revId != uuid.Nil {
+		revisionFileTouched = true
+	}
 	if err != nil {
 		return wikierrors.DatabaseFilesystemError(err)
 	}
-	err = revisionTx.Commit()
+
+	pageFilesTouched, err = utils.UpdatePage(ctx, tx, dataDir, pageId, revId, originalSlug, revReq)
 	if err != nil {
-		os.Remove(filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", revReq.Slug, revId)))
-		revisionTx.Rollback()
-		return err
+		return wikierrors.DatabaseFilesystemError(err)
 	}
 
-	// cleanupSlug is the slug the page will have after a successful UpdatePage.
-	// Set it before the transaction commits so snapshot cleanup uses the right name.
-	cleanupSlug := revReq.Slug
+	if missingRevisionCount >= 9 {
+		snapshotID, err = utils.CreateSnapshot(ctx, tx, dataDir, pageId, revId, revReq.Slug, revReq.NewContent)
+		if err != nil {
+			return wikierrors.DatabaseFilesystemError(err)
+		}
+	}
 
-	pageTx, err := db.BeginTx(ctx, nil)
+	err = database.RecordPageRevised(ctx, tx, auditIdentity, pageId, database.PageRevisedAuditMetadata{
+		RevisionID: revId,
+		Before: database.AuditedPageMetadata{
+			Slug:        originalSlug,
+			Name:        originalName,
+			ArchiveDate: originalArchiveDate,
+		},
+		After: database.AuditedPageMetadata{
+			Slug:        revReq.Slug,
+			Name:        revReq.Name,
+			ArchiveDate: revReq.ArchiveDate,
+		},
+	})
 	if err != nil {
 		return wikierrors.DatabaseError(err)
 	}
-	defer pageTx.Rollback()
-	err = utils.UpdatePage(ctx, db, pageTx, dataDir, revId)
-	if err != nil {
-		cleanupRevisionFailure(ctx, db, dataDir, pageId, revId, originalSlug, revReq.Slug, pageContent, prevLastRevision)
-		return wikierrors.DatabaseFilesystemError(err)
-	}
-	err = pageTx.Commit()
-	if err != nil {
-		cleanupRevisionFailure(ctx, db, dataDir, pageId, revId, originalSlug, revReq.Slug, pageContent, prevLastRevision)
-		return wikierrors.DatabaseFilesystemError(err)
-	}
 
-	missingRevs, err := database.GetMissingRevisions(ctx, db, revId)
-	if err != nil {
+	if err := tx.Commit(); err != nil {
 		return wikierrors.DatabaseError(err)
 	}
-	if len(missingRevs) >= 10 {
-		snapTx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			return wikierrors.DatabaseError(err)
-		}
-		defer snapTx.Rollback()
-		snapId, err := utils.CreateSnapshot(ctx, db, snapTx, dataDir, pageId, revId)
-		if err != nil {
-			os.Remove(filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", cleanupSlug, snapId)))
-			return wikierrors.DatabaseFilesystemError(err)
-		}
-		err = snapTx.Commit()
-		if err != nil {
-			os.Remove(filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", cleanupSlug, snapId)))
-			return wikierrors.DatabaseFilesystemError(err)
-		}
-	}
-
+	committed = true
 	return nil
 }

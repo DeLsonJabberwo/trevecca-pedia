@@ -6,18 +6,29 @@ import (
 	"api-layer/handlers/search"
 	"api-layer/handlers/wiki"
 	"api-layer/middleware"
+	"api-layer/utils"
 	"fmt"
+	"os"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
+	logger := utils.NewLogger()
+
 	// Validate required secrets at startup — fail fast before accepting traffic
 	_ = config.GetJWTSecret()
+	_ = config.GetWikiServiceToken()
 
-	r := gin.Default()
+	mode := os.Getenv("GIN_MODE")
+	if mode == "" {
+		mode = gin.DebugMode
+	}
+	gin.SetMode(mode)
+
+	r := gin.New()
+	r.Use(utils.RequestCompletionLogger(logger), utils.StructuredRecovery(logger))
 	r.SetTrustedProxies(nil)
-	gin.SetMode(gin.DebugMode)
 
 	// Public endpoints - no auth required
 	r.GET("/v1/wiki/pages", wiki.GetPages)

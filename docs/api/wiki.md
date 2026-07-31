@@ -21,6 +21,7 @@ So, calls to the `wiki` service begin with: `/v1/wiki`
 
 - Read routes are public.
 - Write routes require `Authorization: Bearer <jwt>` and the JWT must contain the `contributor` role (or higher privileged roles like `moderator` or `admin`).
+- Page and revision authors are derived from the verified JWT actor. Client-supplied `author`, `user`, or trusted-actor headers are ignored.
 
 ### HTTP `GET` Requests
 
@@ -79,8 +80,6 @@ This is implemented using a multipart form, with the fields being passed in as f
     - all lowercase, kebab-case  
 `name`: title of the page  
     - any string  
-`author`: author identification  
-    - not really implemented yet. using student id for now, but that definitely won't be the actual implementation.  
 `archive_date`: date to mark page as archived/not relevant (if any)  
     - Date only: `YYYY-MM-DD`  
     - optional; can be blank;  
@@ -95,7 +94,6 @@ Deletes the specified page.
 
 **Fields:**
 `slug`: the slug of the page to delete (should match `:id`)  
-`user`: the user identification performing the deletion  
 
 #### `/pages/:id/revisions`
 Creates a new revision of the specified page with the difference between the current content and that specified in the `new_page` file.  
@@ -108,20 +106,18 @@ This is implemented using a multipart form, with the fields being passed in as f
 
 **Fields:**
 `page_id`: the slug (or uuid) of the page being revised  
-`author`: author identification  
-    - not really implemented yet. using student email username for now, but that definitely won't be the actual implementation.  
 `new_content`: the markdown file with the new page content  
 
 #### `/pages/:id/categories`
-Updates categories assigned to the specified page. Accepts a JSON array of category IDs.
+Updates categories assigned to the specified page. Accepts a JSON array of full category slug paths.
 
 **Type:** `POST`
 **Arguments:**
 `:id`: the slug (or uuid) of the page
 
-**Request Body:** JSON array of category IDs (UUIDs)
+**Request Body:** JSON array of category slug paths
 ```json
-["category-uuid-1", "category-uuid-2"]
+["academics", "people/faculty"]
 ```
 
 ---
@@ -136,7 +132,6 @@ curl -X POST "${API_LAYER_URL:-http://127.0.0.1:2745}/v1/wiki/pages/new" \
   -H "Authorization: Bearer $TOKEN" \
   -F "slug=example-page" \
   -F "name=Example Page" \
-  -F "author=studentid" \
   -F "archive_date=2026-02-28" \
   -F "new_page=@./page.md"
 ```
@@ -146,7 +141,6 @@ Create a revision:
 curl -X POST "${API_LAYER_URL:-http://127.0.0.1:2745}/v1/wiki/pages/example-page/revisions" \
   -H "Authorization: Bearer $TOKEN" \
   -F "page_id=example-page" \
-  -F "author=username" \
   -F "new_content=@./page.md"
 ```
 
@@ -170,5 +164,5 @@ Update categories for a page:
 curl -X POST "${API_LAYER_URL:-http://127.0.0.1:2745}/v1/wiki/pages/example-page/categories" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '["category-uuid-1", "category-uuid-2"]'
+  -d '["academics", "people/faculty"]'
 ```

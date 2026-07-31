@@ -2,11 +2,13 @@ package wiki
 
 import (
 	"api-layer/config"
+	"api-layer/utils"
 	"bytes"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -26,7 +28,7 @@ func PostNewPage(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "new_page file is required"})
 			return
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid file upload: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid file upload"})
 		return
 	}
 
@@ -43,7 +45,6 @@ func PostNewPage(c *gin.Context) {
 
 	writer.WriteField("slug", c.PostForm("slug"))
 	writer.WriteField("name", c.PostForm("name"))
-	writer.WriteField("author", c.PostForm("author"))
 	writer.WriteField("archive_date", c.PostForm("archive_date"))
 
 	dstPart, err := writer.CreateFormFile("new_page", fileHeader.Filename)
@@ -64,24 +65,30 @@ func PostNewPage(c *gin.Context) {
 		return
 	}
 
-	req, err := http.NewRequest(http.MethodPost, wikiURL, &body)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
 	// get response from request
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := config.ProxyClient.Do(req)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable", "detail": err.Error()})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable"})
 		return
 	}
 	defer resp.Body.Close()
 
 	c.Status(resp.StatusCode)
 	for k, vals := range resp.Header {
+		if strings.EqualFold(k, "X-Request-ID") {
+			continue
+		}
 		for _, v := range vals {
 			c.Writer.Header().Add(k, v)
 		}
@@ -105,31 +112,36 @@ func PostDeletePage(c *gin.Context) {
 	writer := multipart.NewWriter(&body)
 
 	writer.WriteField("slug", c.PostForm("slug"))
-	writer.WriteField("user", c.PostForm("user"))
 
 	if err := writer.Close(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to finalize multipart"})
 		return
 	}
 
-	req, err := http.NewRequest(http.MethodPost, wikiURL, &body)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
 	// get response from request
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := config.ProxyClient.Do(req)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable", "detail": err.Error()})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable"})
 		return
 	}
 	defer resp.Body.Close()
 
 	c.Status(resp.StatusCode)
 	for k, vals := range resp.Header {
+		if strings.EqualFold(k, "X-Request-ID") {
+			continue
+		}
 		for _, v := range vals {
 			c.Writer.Header().Add(k, v)
 		}
@@ -153,7 +165,7 @@ func PostPageRevision(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "new_content file is required"})
 			return
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid file upload: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid file upload"})
 		return
 	}
 
@@ -169,7 +181,6 @@ func PostPageRevision(c *gin.Context) {
 	writer := multipart.NewWriter(&body)
 
 	writer.WriteField("page_id", c.PostForm("page_id"))
-	writer.WriteField("author", c.PostForm("author"))
 
 	writer.WriteField("slug", c.PostForm("slug"))
 	writer.WriteField("name", c.PostForm("name"))
@@ -193,24 +204,30 @@ func PostPageRevision(c *gin.Context) {
 		return
 	}
 
-	req, err := http.NewRequest(http.MethodPost, wikiURL, &body)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, wikiURL, &body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
 		return
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
 	// get response from request
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := config.ProxyClient.Do(req)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable", "detail": err.Error()})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable"})
 		return
 	}
 	defer resp.Body.Close()
 
 	c.Status(resp.StatusCode)
 	for k, vals := range resp.Header {
+		if strings.EqualFold(k, "X-Request-ID") {
+			continue
+		}
 		for _, v := range vals {
 			c.Writer.Header().Add(k, v)
 		}
@@ -228,16 +245,20 @@ func PostPageCategories(c *gin.Context) {
 	c.Request.Body.Close()
 
 	url := fmt.Sprintf("%s/pages/%s/categories", config.WikiServiceURL, id)
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
 		return
 	}
+	if err := setTrustedActorHeaders(c, req); err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "authenticated actor unavailable"})
+		return
+	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := config.ProxyClient.Do(req)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable", "detail": err.Error()})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "wiki service unreachable"})
 		return
 	}
 	defer resp.Body.Close()

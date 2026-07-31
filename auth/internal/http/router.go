@@ -2,14 +2,17 @@ package http
 
 import (
 	"auth/internal/auth"
+	"auth/internal/logging"
 	"auth/internal/store"
+	"log/slog"
 
 	"github.com/gin-gonic/gin"
 )
 
 // SetupRouter configures all routes
-func SetupRouter(store *store.Store, jwtService *auth.JWTService, corsOrigins []string) *gin.Engine {
-	r := gin.Default()
+func SetupRouter(store *store.Store, jwtService *auth.JWTService, fingerprinter *auth.EmailFingerprinter, corsOrigins []string, logger *slog.Logger) *gin.Engine {
+	r := gin.New()
+	r.Use(logging.RequestCompletionLogger(logger), logging.StructuredRecovery(logger))
 	r.SetTrustedProxies(nil)
 
 	// CORS middleware
@@ -19,7 +22,7 @@ func SetupRouter(store *store.Store, jwtService *auth.JWTService, corsOrigins []
 	r.GET("/healthz", HealthCheck)
 
 	// Auth handlers
-	authHandlers := NewAuthHandlers(store, jwtService)
+	authHandlers := NewAuthHandlers(store, jwtService, fingerprinter)
 
 	// Auth routes
 	r.POST("/auth/register", authHandlers.Register)

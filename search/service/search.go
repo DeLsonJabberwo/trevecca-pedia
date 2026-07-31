@@ -1,13 +1,16 @@
 package service
 
 import (
+	"context"
 	"fmt"
+	"sync"
 
 	"github.com/blevesearch/bleve/v2"
 )
 
 type SearchService struct {
-	index bleve.Index
+	index     bleve.Index
+	indexLock sync.Mutex
 }
 
 func NewSearchService(indexPath string) (*SearchService, error) {
@@ -42,13 +45,20 @@ type PageDocument struct {
 	Content string `json:"content"`
 }
 
-func (s *SearchService) IndexAll() error {
+func (s *SearchService) IndexAll(ctx context.Context) error {
+	s.indexLock.Lock()
+	defer s.indexLock.Unlock()
+
 	batch := s.index.NewBatch()
 	batchLen := 10
 	currInd := 0
 
 	for {
-		indexInfoBatch, err := getIndexInfoBatch(currInd, batchLen)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		indexInfoBatch, err := getIndexInfoBatch(ctx, currInd, batchLen)
 		if err != nil {
 			return err
 		}
@@ -62,6 +72,10 @@ func (s *SearchService) IndexAll() error {
 		}
 
 		currInd += batchLen
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	return s.index.Batch(batch)

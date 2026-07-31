@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -9,20 +8,56 @@ import (
 	"time"
 	"wiki/database"
 	wikierrors "wiki/errors"
+	"wiki/middleware"
 	"wiki/requests"
 	"wiki/utils"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
+func trustedActor(c *gin.Context) (middleware.Actor, bool) {
+	actor, ok := middleware.ActorFromContext(c.Request.Context())
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized internal request"})
+	}
+	return actor, ok
+}
+
+func trustedAuditIdentity(c *gin.Context) (database.AuditIdentity, bool) {
+	actor, ok := trustedActor(c)
+	if !ok {
+		return database.AuditIdentity{}, false
+	}
+
+	requestID, err := uuid.Parse(utils.RequestIDFromContext(c.Request.Context()))
+	if err != nil || requestID == uuid.Nil {
+		werr := wikierrors.InternalError(errors.New("validated request ID missing from context"))
+		utils.LogServerError(c, "read_audit_identity", werr)
+		c.AbortWithStatusJSON(werr.Code, gin.H{"error": werr.Details})
+		return database.AuditIdentity{}, false
+	}
+
+	return database.AuditIdentity{
+		ActorID:    actor.ID,
+		ActorEmail: actor.Email,
+		RequestID:  requestID,
+	}, true
+}
+
 func NewPageHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
+	auditIdentity, ok := trustedAuditIdentity(c)
+	if !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -49,6 +84,7 @@ func NewPageHandler(c *gin.Context) {
 	f, err := file.Open()
 	if err != nil {
 		werr := wikierrors.FilesystemError(err)
+		utils.LogServerError(c, "read_page_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -58,13 +94,12 @@ func NewPageHandler(c *gin.Context) {
 	newPageBytes, err := io.ReadAll(f)
 	if err != nil {
 		werr := wikierrors.InternalError(err)
+		utils.LogServerError(c, "read_page_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
 		return
 	}
-	newPageReq.Author = c.PostForm("author")
-
 	newPageReq.Slug = c.PostForm("slug")
 	if newPageReq.Slug == "" {
 		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
@@ -95,12 +130,13 @@ func NewPageHandler(c *gin.Context) {
 
 	newPageReq.Content = string(newPageBytes)
 
-	err = utils.CreateNewPage(ctx, db, dataDir, newPageReq)
+	err = utils.CreateNewPage(ctx, db, dataDir, newPageReq, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "create_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -110,13 +146,18 @@ func NewPageHandler(c *gin.Context) {
 }
 
 func DeletePageHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
+	auditIdentity, ok := trustedAuditIdentity(c)
+	if !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -141,14 +182,13 @@ func DeletePageHandler(c *gin.Context) {
 		})
 		return
 	}
-	delReq.User = c.PostForm("user")
-
-	err = requests.DeletePage(ctx, db, dataDir, delReq)
+	err = requests.DeletePage(ctx, db, dataDir, delReq, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "delete_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -160,13 +200,18 @@ func DeletePageHandler(c *gin.Context) {
 }
 
 func NewRevisionHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
+	auditIdentity, ok := trustedAuditIdentity(c)
+	if !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -193,6 +238,7 @@ func NewRevisionHandler(c *gin.Context) {
 	f, err := file.Open()
 	if err != nil {
 		werr := wikierrors.FilesystemError(err)
+		utils.LogServerError(c, "read_revision_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -202,6 +248,7 @@ func NewRevisionHandler(c *gin.Context) {
 	newPageBytes, err := io.ReadAll(f)
 	if err != nil {
 		werr := wikierrors.InternalError(err)
+		utils.LogServerError(c, "read_revision_upload", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -214,8 +261,6 @@ func NewRevisionHandler(c *gin.Context) {
 		})
 		return
 	}
-	revReq.Author = c.PostForm("author")
-
 	pageId, err := database.GetUUID(ctx, db, revReq.PageId)
 	if err != nil {
 		var werr wikierrors.WikiError
@@ -224,6 +269,7 @@ func NewRevisionHandler(c *gin.Context) {
 		} else {
 			werr = wikierrors.DatabaseError(err)
 		}
+		utils.LogServerError(c, "lookup_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -237,6 +283,7 @@ func NewRevisionHandler(c *gin.Context) {
 		} else {
 			werr = wikierrors.DatabaseError(err)
 		}
+		utils.LogServerError(c, "lookup_page", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -272,6 +319,7 @@ func NewRevisionHandler(c *gin.Context) {
 	`, pageId).Scan(&deletedAt)
 	if err != nil {
 		werr := wikierrors.DatabaseError(err)
+		utils.LogServerError(c, "check_page_deleted", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -288,12 +336,13 @@ func NewRevisionHandler(c *gin.Context) {
 
 	revReq.NewContent = string(newPageBytes)
 
-	err = requests.PostRevision(ctx, db, dataDir, revReq)
+	err = requests.PostRevision(ctx, db, dataDir, revReq, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "create_revision", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})

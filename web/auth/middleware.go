@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"web/config"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -24,7 +25,7 @@ func RequireAuth() gin.HandlerFunc {
 		}
 
 		// Try to validate the token by calling the auth service
-		req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, config.AuthURL+"/me", nil)
+		req, err := utils.NewRequest(c.Request.Context(), http.MethodGet, config.AuthURL+"/me", nil)
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
 			return

@@ -2,6 +2,7 @@ package search
 
 import (
 	"api-layer/config"
+	"api-layer/utils"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,10 +14,15 @@ import (
 func SearchRequest(c *gin.Context) {
 	query := c.Query("q")
 	url := fmt.Sprintf("%s/search?q=%s", config.SearchServiceURL, url.QueryEscape(query))
-	resp, err := http.Get(url)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	resp, err := config.ProxyClient.Do(req)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-			"error": err,
+			"error": "search service unavailable",
 		})
 		return
 	}
@@ -25,7 +31,7 @@ func SearchRequest(c *gin.Context) {
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-			"error": err,
+			"error": "failed to read response",
 		})
 		return
 	}

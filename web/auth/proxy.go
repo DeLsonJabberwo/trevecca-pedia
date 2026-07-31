@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"log"
 	"net/http"
 	"time"
 	"web/config"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -65,7 +65,13 @@ func handleAuthPost(c *gin.Context, upstreamPath string) {
 		return
 	}
 
-	res, err := proxyClient.Post(config.AuthURL+upstreamPath, "application/json", bytes.NewReader(body))
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodPost, config.AuthURL+upstreamPath, bytes.NewReader(body))
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := proxyClient.Do(req)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "auth service unavailable"})
 		return
@@ -85,15 +91,14 @@ func handleAuthPost(c *gin.Context, upstreamPath string) {
 			// Upstream returned 2xx but we cannot extract a token — this is unexpected.
 			// Do NOT fall through and send the raw body (it may contain the accessToken).
 			// Fail closed: return 502 so the browser never receives the raw JWT.
-			log.Printf("error: could not extract token from auth response at %s: unmarshal_err=%v token_present=%v",
-				upstreamPath, jsonErr, parsed.AccessToken != "")
+			utils.Logger(c).Error("invalid auth service response", "operation", "extract_token")
 			c.AbortWithStatusJSON(http.StatusBadGateway, gin.H{"error": "invalid response from auth service"})
 			return
 		}
 		setAuthCookie(c, parsed.AccessToken)
 		userJSON, marshalErr := json.Marshal(map[string]json.RawMessage{"user": parsed.User})
 		if marshalErr != nil {
-			log.Printf("error: could not marshal user response at %s: %v", upstreamPath, marshalErr)
+			utils.Logger(c).Error("auth response serialization failed", "operation", "marshal_user")
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 			return
 		}
@@ -125,7 +130,7 @@ func GetMe(c *gin.Context) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, config.AuthURL+"/me", nil)
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodGet, config.AuthURL+"/me", nil)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
 		return

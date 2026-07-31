@@ -182,6 +182,7 @@ Each service reads its configuration from a `.env` file in its directory. Key en
 | `AUTH_DB_HOST` | auth | `localhost` | Auth database host |
 | `AUTH_DB_PORT` | auth | `5433` | Auth database port |
 | `JWT_SECRET` | auth, api-layer | (see .env.example) | Must match between services |
+| `WIKI_SERVICE_TOKEN` | wiki, api-layer | (see .env.example) | Must match between services |
 | `WIKI_SERVICE_URL` | api-layer | `http://127.0.0.1:9454` | Wiki service URL |
 | `SEARCH_SERVICE_URL` | api-layer | `http://127.0.0.1:7724` | Search service URL |
 | `AUTH_SERVICE_URL` | api-layer | `http://127.0.0.1:8083` | Auth service URL |

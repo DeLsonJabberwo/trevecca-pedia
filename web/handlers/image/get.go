@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"web/config"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -16,7 +17,12 @@ var httpClient = &http.Client{Timeout: 10 * time.Second}
 func GetImage(c *gin.Context) {
 	id := strings.TrimPrefix(c.Param("id"), "/")
 
-	res, err := httpClient.Get(fmt.Sprintf("%s/%s", config.ImageServiceURL, id))
+	req, err := utils.NewRequest(c.Request.Context(), http.MethodGet, fmt.Sprintf("%s/%s", config.ImageServiceURL, id), nil)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch image."})
+		return
+	}
+	res, err := httpClient.Do(req)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch image."})
 		return

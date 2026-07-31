@@ -5,6 +5,7 @@ go 1.25.5
 require (
 	github.com/blevesearch/bleve/v2 v2.5.7
 	github.com/gin-gonic/gin v1.11.0
+	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
 	github.com/yuin/goldmark v1.7.16
 	golang.org/x/net v0.50.0

@@ -6,19 +6,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"wiki/database"
 
 	"github.com/aymanbagabas/go-udiff"
 	"github.com/google/uuid"
 )
 
-func CreateNewPage(ctx context.Context, db *sql.DB, dataDir string, req NewPageRequest) error {
+func CreateNewPage(ctx context.Context, db *sql.DB, dataDir string, req NewPageRequest, auditIdentity database.AuditIdentity) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
-	// TODO: authenticate request and author
 
 	// create page db entry
 	var pageId uuid.UUID
@@ -37,7 +36,7 @@ func CreateNewPage(ctx context.Context, db *sql.DB, dataDir string, req NewPageR
 		INSERT INTO revisions (page_id, author, slug, name, archive_date)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING uuid;
-	`, pageId, req.Author, req.Slug, req.Name, req.ArchiveDate).Scan(&revId)
+	`, pageId, auditIdentity.ActorEmail, req.Slug, req.Name, req.ArchiveDate).Scan(&revId)
 	if err != nil {
 		return err
 	}
@@ -57,6 +56,21 @@ func CreateNewPage(ctx context.Context, db *sql.DB, dataDir string, req NewPageR
 	pagePath := filepath.Join(dataDir, "pages", fmt.Sprintf("%s.md", req.Slug))
 	revPath := filepath.Join(dataDir, "revisions", fmt.Sprintf("%s_%s.txt", req.Slug, revId))
 	snapPath := filepath.Join(dataDir, "snapshots", fmt.Sprintf("%s_%s.md", req.Slug, snapId))
+	var pageWritten, revWritten, snapWritten, committed bool
+	defer func() {
+		if committed {
+			return
+		}
+		if pageWritten {
+			_ = os.Remove(pagePath)
+		}
+		if revWritten {
+			_ = os.Remove(revPath)
+		}
+		if snapWritten {
+			_ = os.Remove(snapPath)
+		}
+	}()
 
 	err = os.MkdirAll(filepath.Join(dataDir, "pages"), 0755)
 	if err != nil {
@@ -73,23 +87,39 @@ func CreateNewPage(ctx context.Context, db *sql.DB, dataDir string, req NewPageR
 
 	diff := udiff.Unified(pagePath, pagePath, "", req.Content)
 
+	pageWritten = true
 	err = os.WriteFile(pagePath, []byte(req.Content), 0644)
 	if err != nil {
 		return err
 	}
+	snapWritten = true
 	err = os.WriteFile(snapPath, []byte(req.Content), 0644)
 	if err != nil {
 		return err
 	}
+	revWritten = true
 	err = os.WriteFile(revPath, []byte(diff), 0644)
 	if err != nil {
 		return err
 	}
 
+	err = database.RecordPageCreated(ctx, tx, auditIdentity, pageId, database.PageCreatedAuditMetadata{
+		AuditedPageMetadata: database.AuditedPageMetadata{
+			Slug:        req.Slug,
+			Name:        req.Name,
+			ArchiveDate: req.ArchiveDate,
+		},
+		RevisionID: revId,
+		SnapshotID: snapId,
+	})
+	if err != nil {
+		return err
+	}
 
 	err = tx.Commit()
 	if err != nil {
 		return err
 	}
+	committed = true
 	return nil
 }

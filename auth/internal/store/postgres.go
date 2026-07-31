@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 )
+
+var ErrUserNotFound = errors.New("user not found")
 
 // Store handles database operations
 type Store struct {
@@ -29,7 +32,7 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (*User, error)
 		&user.CreatedAt,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("user not found")
+		return nil, ErrUserNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("database error: %w", err)
@@ -47,7 +50,7 @@ func (s *Store) GetUserByID(ctx context.Context, userID uuid.UUID) (*User, error
 		&user.CreatedAt,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("user not found")
+		return nil, ErrUserNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("database error: %w", err)
@@ -147,7 +150,7 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, 
 		&user.CreatedAt,
 	)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("user not found")
+		return nil, ErrUserNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("database error: %w", err)
@@ -167,7 +170,7 @@ func (s *Store) AddUserRole(ctx context.Context, userID uuid.UUID, roleID int) e
 // RegisterUser atomically creates a user and assigns the named role in one transaction.
 // If any step fails, the entire operation is rolled back — no orphan users are left
 // without a role.
-func (s *Store) RegisterUser(ctx context.Context, email, passwordHash, roleName string) (*User, []string, error) {
+func (s *Store) RegisterUser(ctx context.Context, email, passwordHash, roleName string, requestID uuid.UUID) (*User, []string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("begin transaction: %w", err)
@@ -199,6 +202,10 @@ func (s *Store) RegisterUser(ctx context.Context, email, passwordHash, roleName 
 	_, err = tx.ExecContext(ctx, queryAddUserRole, user.ID, role.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("add user role: %w", err)
+	}
+
+	if err := insertSuccessfulAuditEvent(ctx, tx, AuditEventUserRegistered, user.ID, requestID); err != nil {
+		return nil, nil, fmt.Errorf("record registration audit event: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

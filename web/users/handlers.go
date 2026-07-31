@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +12,7 @@ import (
 	"web/config"
 	"web/templates/components"
 	"web/templates/users"
+	"web/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -53,7 +52,7 @@ func GetUserProfilePage(c *gin.Context) {
 	}
 
 	// Fetch user data from auth service
-	user, err := fetchUserByUsername(username)
+	user, err := fetchUserByUsername(c.Request.Context(), username)
 	if err != nil {
 		// Check if it's a 404 (user not found)
 		if err.Error() == "user not found" {
@@ -62,26 +61,24 @@ func GetUserProfilePage(c *gin.Context) {
 			notFoundContent := users.UserNotFoundContent(username)
 			page := components.Page("User Not Found", notFoundContent)
 			if err := page.Render(context.Background(), c.Writer); err != nil {
-				log.Printf("error rendering user not found page: %v", err)
+				utils.Logger(c).Error("user not found page rendering failed", "operation", "render_user_not_found")
 				c.String(http.StatusInternalServerError, "Internal Server Error")
 			}
 			return
 		}
-		log.Printf("error fetching user %s: %v", username, err)
+		utils.Logger(c).Error("user profile fetch failed", "operation", "fetch_user")
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
 
-
 	// Fetch initial revisions (first 20) - pass only the username part of email
-	revisions, hasMore, err := fetchRevisionsByAuthor(username, 0, 20)
+	revisions, hasMore, err := fetchRevisionsByAuthor(c.Request.Context(), username, 0, 20)
 	if err != nil {
-		log.Printf("error fetching revisions for user %s: %v", username, err)
+		utils.Logger(c).Error("user revisions fetch failed", "operation", "fetch_revisions")
 		// Continue with empty revisions
 		revisions = []users.Revision{}
 		hasMore = false
 	}
-
 
 	// Build profile user data
 	profileUser := users.ProfileUser{
@@ -92,13 +89,12 @@ func GetUserProfilePage(c *gin.Context) {
 		CreatedAt: user.CreatedAt,
 	}
 
-
 	// Render profile page using the same pattern as wiki handlers
 	c.Header("Content-Type", "text/html")
 	profileContent := users.ProfileContent(profileUser, revisions, hasMore)
 	page := components.Page(profileUser.Username+"'s Profile", profileContent)
 	if err := page.Render(context.Background(), c.Writer); err != nil {
-		log.Printf("error rendering profile page: %v", err)
+		utils.Logger(c).Error("profile page rendering failed", "operation", "render_profile")
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
@@ -115,9 +111,9 @@ func GetUserRevisionsPartial(c *gin.Context) {
 	}
 
 	// Fetch revisions with offset - use username directly (API layer appends @trevecca.edu)
-	revisions, hasMore, err := fetchRevisionsByAuthor(username, offset, 20)
+	revisions, hasMore, err := fetchRevisionsByAuthor(c.Request.Context(), username, offset, 20)
 	if err != nil {
-		log.Printf("error fetching revisions for user %s: %v", username, err)
+		utils.Logger(c).Error("user revisions fetch failed", "operation", "fetch_revisions")
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
@@ -125,16 +121,20 @@ func GetUserRevisionsPartial(c *gin.Context) {
 	// Render revisions partial
 	content := users.RevisionsPartial(revisions, username, offset+len(revisions), hasMore)
 	if err := content.Render(c.Request.Context(), c.Writer); err != nil {
-		log.Printf("error rendering revisions partial: %v", err)
+		utils.Logger(c).Error("revisions partial rendering failed", "operation", "render_revisions")
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 	}
 }
 
 // fetchUserByUsername fetches user data from auth service
-func fetchUserByUsername(username string) (*UserResponse, error) {
+func fetchUserByUsername(ctx context.Context, username string) (*UserResponse, error) {
 	url := fmt.Sprintf("%s/users/%s", config.AuthURL, url.PathEscape(username))
 
-	resp, err := httpClient.Get(url)
+	req, err := utils.NewRequest(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch user: %w", err)
 	}
@@ -145,8 +145,7 @@ func fetchUserByUsername(username string) (*UserResponse, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("auth service returned %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("auth service returned status %d", resp.StatusCode)
 	}
 
 	var user UserResponse
@@ -158,18 +157,21 @@ func fetchUserByUsername(username string) (*UserResponse, error) {
 }
 
 // fetchRevisionsByAuthor fetches revisions from wiki service
-func fetchRevisionsByAuthor(author string, offset, limit int) ([]users.Revision, bool, error) {
+func fetchRevisionsByAuthor(ctx context.Context, author string, offset, limit int) ([]users.Revision, bool, error) {
 	url := fmt.Sprintf("%s/revisions?author=%s&index=%d&count=%d", config.WikiURL, url.QueryEscape(author), offset, limit)
 
-	resp, err := httpClient.Get(url)
+	req, err := utils.NewRequest(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to create request: %w", err)
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to fetch revisions: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, false, fmt.Errorf("wiki service returned %d: %s", resp.StatusCode, string(body))
+		return nil, false, fmt.Errorf("wiki service returned status %d", resp.StatusCode)
 	}
 
 	var revs []RevisionResponse

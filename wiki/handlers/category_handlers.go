@@ -84,12 +84,17 @@ func GetPageCategoriesHandler(c *gin.Context) {
 
 func SetPageCategoriesHandler(c *gin.Context) {
 	ctx := c.Request.Context()
+	auditIdentity, ok := trustedAuditIdentity(c)
+	if !ok {
+		return
+	}
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "open_database", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -108,12 +113,13 @@ func SetPageCategoriesHandler(c *gin.Context) {
 		return
 	}
 
-	err = database.SetPageCategories(ctx, db, id, categories)
+	err = database.SetPageCategories(ctx, db, id, categories, auditIdentity)
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
 		if !is {
 			werr = wikierrors.InternalError(err)
 		}
+		utils.LogServerError(c, "set_page_categories", werr)
 		c.AbortWithStatusJSON(werr.Code, gin.H{
 			"error": werr.Details,
 		})
@@ -122,4 +128,3 @@ func SetPageCategoriesHandler(c *gin.Context) {
 
 	c.Status(http.StatusOK)
 }
-

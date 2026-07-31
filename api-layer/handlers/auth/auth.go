@@ -2,17 +2,13 @@ package auth
 
 import (
 	"api-layer/config"
+	"api-layer/utils"
 	"bytes"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
-
-// proxyClient is used for all calls to the auth service.
-// A 10-second timeout prevents goroutine leaks if the auth service hangs.
-var proxyClient = &http.Client{Timeout: 10 * time.Second}
 
 // PostLogin proxies POST /v1/auth/login → auth service POST /auth/login
 func PostLogin(c *gin.Context) {
@@ -22,7 +18,7 @@ func PostLogin(c *gin.Context) {
 		return
 	}
 
-	res, err := proxyClient.Post(config.AuthServiceURL+"/auth/login", "application/json", bytes.NewReader(body))
+	res, err := proxyRequest(c, http.MethodPost, config.AuthServiceURL+"/auth/login", bytes.NewReader(body), false)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "auth service unavailable"})
 		return
@@ -46,7 +42,7 @@ func PostRegister(c *gin.Context) {
 		return
 	}
 
-	res, err := proxyClient.Post(config.AuthServiceURL+"/auth/register", "application/json", bytes.NewReader(body))
+	res, err := proxyRequest(c, http.MethodPost, config.AuthServiceURL+"/auth/register", bytes.NewReader(body), false)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "auth service unavailable"})
 		return
@@ -65,17 +61,7 @@ func PostRegister(c *gin.Context) {
 // GetMe proxies GET /v1/auth/me → auth service GET /auth/me
 // The Authorization header is forwarded so the auth service can validate the JWT.
 func GetMe(c *gin.Context) {
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, config.AuthServiceURL+"/auth/me", nil)
-	if err != nil {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to create request"})
-		return
-	}
-
-	if authHeader := c.GetHeader("Authorization"); authHeader != "" {
-		req.Header.Set("Authorization", authHeader)
-	}
-
-	res, err := proxyClient.Do(req)
+	res, err := proxyRequest(c, http.MethodGet, config.AuthServiceURL+"/auth/me", nil, true)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "auth service unavailable"})
 		return
@@ -94,7 +80,7 @@ func GetMe(c *gin.Context) {
 // GetUser proxies GET /v1/auth/users/:username → auth service GET /users/:username
 func GetUser(c *gin.Context) {
 	username := c.Param("username")
-	res, err := proxyClient.Get(config.AuthServiceURL + "/users/" + username)
+	res, err := proxyRequest(c, http.MethodGet, config.AuthServiceURL+"/users/"+username, nil, false)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "auth service unavailable"})
 		return
@@ -108,4 +94,20 @@ func GetUser(c *gin.Context) {
 	}
 
 	c.Data(res.StatusCode, res.Header.Get("Content-Type"), body)
+}
+
+func proxyRequest(c *gin.Context, method, url string, body io.Reader, forwardAuthorization bool) (*http.Response, error) {
+	req, err := utils.NewRequest(c.Request.Context(), method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if forwardAuthorization {
+		if authorization := c.GetHeader("Authorization"); authorization != "" {
+			req.Header.Set("Authorization", authorization)
+		}
+	}
+	return config.ProxyClient.Do(req)
 }

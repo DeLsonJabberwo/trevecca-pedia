@@ -34,7 +34,7 @@ fi
 
 echo "Applying schema files..."
 
-for file in init/0001_init.sql init/0002_whitelist.sql; do
+for file in init/0001_init.sql init/0002_whitelist.sql init/0003_audit_events.sql; do
     if [ -f "$file" ]; then
         echo "  Applying $file..."
         printf '%s\n\\q\n' "$(cat "$file")" | fly postgres connect --app "$DB_APP_NAME" --database "$DB_NAME"

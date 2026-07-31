@@ -3,28 +3,33 @@ package main
 import (
 	"context"
 	"database/sql"
-	"log"
+	"os"
 	"time"
 
 	"auth/internal/auth"
 	"auth/internal/config"
 	httphandler "auth/internal/http"
+	"auth/internal/logging"
 	"auth/internal/store"
 
+	"github.com/gin-gonic/gin"
 	_ "github.com/lib/pq"
 )
 
 func main() {
 	// Load configuration
 	cfg, err := config.Load()
+	logger := logging.NewLogger()
 	if err != nil {
-		log.Fatalf("Failed to load config: %v", err)
+		logger.Error("configuration unavailable")
+		os.Exit(1)
 	}
 
 	// Connect to database
 	db, err := sql.Open("postgres", cfg.DatabaseURL())
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		logger.Error("database unavailable")
+		os.Exit(1)
 	}
 	defer db.Close()
 
@@ -33,39 +38,51 @@ func main() {
 	defer cancel()
 
 	if err := db.PingContext(ctx); err != nil {
-		log.Fatalf("Failed to ping database: %v", err)
+		logger.Error("database unavailable")
+		os.Exit(1)
 	}
 
-	log.Println("Database connection established")
+	logger.Info("database connected")
 
 	// Initialize store
 	dataStore := store.NewStore(db)
 
 	// Initialize JWT service
 	jwtService := auth.NewJWTService(cfg.JWTSecret, cfg.JWTExpHours)
+	fingerprinter, err := auth.NewEmailFingerprinter(cfg.AuditHMACKey)
+	if err != nil {
+		logger.Error("audit configuration unavailable")
+		os.Exit(1)
+	}
 
 	// Seed dev user if configured
 	if cfg.DevSeed {
-		log.Println("⚠️  DEV_SEED is enabled - creating development users")
+		logger.Warn("development seed enabled")
 		if err := seedDevUser(context.Background(), dataStore); err != nil {
-			log.Printf("Warning: Failed to seed dev user: %v", err)
+			logger.Error("development user seed failed")
 		} else {
-			log.Println("✓ Development user created/verified: dev@trevecca.edu / devpass")
+			logger.Info("development user seeded")
 		}
 		if err := seedModUser(context.Background(), dataStore); err != nil {
-			log.Printf("Warning: Failed to seed mod user: %v", err)
+			logger.Error("development moderator seed failed")
 		} else {
-			log.Println("✓ Development user created/verified: mod@trevecca.edu / modpass")
+			logger.Info("development moderator seeded")
 		}
 	}
 
 	// Setup router
-	router := httphandler.SetupRouter(dataStore, jwtService, cfg.CORSOrigins)
+	mode := os.Getenv("GIN_MODE")
+	if mode == "" {
+		mode = gin.DebugMode
+	}
+	gin.SetMode(mode)
+
+	router := httphandler.SetupRouter(dataStore, jwtService, fingerprinter, cfg.CORSOrigins, logger)
 
 	// Start server
-	log.Printf("Starting auth service on port %s", cfg.Port)
 	if err := router.Run(":" + cfg.Port); err != nil {
-		log.Fatalf("Failed to start server: %v", err)
+		logger.Error("server stopped")
+		os.Exit(1)
 	}
 }
 

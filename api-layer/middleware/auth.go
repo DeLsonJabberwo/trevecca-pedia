@@ -20,6 +20,8 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+const claimsContextKey = "claims"
+
 // AuthMiddleware validates JWT tokens
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -46,13 +48,22 @@ func AuthMiddleware() gin.HandlerFunc {
 		}
 
 		// Store claims in context for handlers to use
-		c.Set("claims", claims)
+		c.Set(claimsContextKey, claims)
 		c.Set("userID", claims.UserID)
 		c.Set("email", claims.Email)
 		c.Set("roles", claims.Roles)
 
 		c.Next()
 	}
+}
+
+func ClaimsFromContext(c *gin.Context) (*Claims, bool) {
+	value, exists := c.Get(claimsContextKey)
+	if !exists {
+		return nil, false
+	}
+	claims, ok := value.(*Claims)
+	return claims, ok
 }
 
 // RequireRole middleware checks if user has a specific role
@@ -88,11 +99,13 @@ func validateToken(tokenString string) (*Claims, error) {
 	secret := config.GetJWTSecret()
 
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
 		return []byte(secret), nil
-	}, jwt.WithExpirationRequired()) // reject tokens that have no exp claim
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuer("trevecca-pedia-auth"),
+		jwt.WithAudience("trevecca-pedia"),
+	)
 
 	if err != nil {
 		return nil, fmt.Errorf("invalid token")
@@ -103,15 +116,9 @@ func validateToken(tokenString string) (*Claims, error) {
 		return nil, fmt.Errorf("invalid token")
 	}
 
-	// Verify issuer and audience
-	if claims.Issuer != "trevecca-pedia-auth" {
-		return nil, fmt.Errorf("invalid issuer")
+	if claims.UserID == uuid.Nil || strings.TrimSpace(claims.Email) == "" {
+		return nil, fmt.Errorf("token is missing actor identity")
 	}
 
-	if len(claims.Audience) == 0 || claims.Audience[0] != "trevecca-pedia" {
-		return nil, fmt.Errorf("invalid audience")
-	}
-
-	// Expiration validated by ParseWithClaims + WithExpirationRequired above.
 	return claims, nil
 }

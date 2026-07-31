@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,7 +13,7 @@ import (
 )
 
 func PagesHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -79,7 +78,7 @@ func PagesHandler(c *gin.Context) {
 }
 
 func PageHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -110,7 +109,7 @@ func PageHandler(c *gin.Context) {
 }
 
 func PageRevisionsHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -154,7 +153,7 @@ func PageRevisionsHandler(c *gin.Context) {
 }
 
 func PageRevisionHandler(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
@@ -193,7 +192,7 @@ func IndexablePagesHandler(c *gin.Context) {
 	if err != nil {
 		count = 10
 	}
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	db, err := utils.GetDatabase()
 	if err != nil {
 		werr, is := wikierrors.AsWikiError(err)
