@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"api-layer/config"
+	"api-layer/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -42,6 +43,7 @@ func AuthMiddleware() gin.HandlerFunc {
 		tokenString := parts[1]
 		claims, err := validateToken(tokenString)
 		if err != nil {
+			utils.Logger(c).Warn("token validation failed", "operation", "validate_token", "reason", err.Error())
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
 			c.Abort()
 			return
@@ -66,8 +68,8 @@ func ClaimsFromContext(c *gin.Context) (*Claims, bool) {
 	return claims, ok
 }
 
-// RequireRole middleware checks if user has a specific role
-func RequireRole(role string) gin.HandlerFunc {
+// RequireRole middleware checks if the user has at least one allowed role.
+func RequireRole(allowedRoles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		rolesValue, exists := c.Get("roles")
 		if !exists {
@@ -83,10 +85,12 @@ func RequireRole(role string) gin.HandlerFunc {
 			return
 		}
 
-		for _, r := range roles {
-			if r == role {
-				c.Next()
-				return
+		for _, role := range roles {
+			for _, allowedRole := range allowedRoles {
+				if role == allowedRole {
+					c.Next()
+					return
+				}
 			}
 		}
 

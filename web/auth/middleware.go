@@ -13,6 +13,11 @@ import (
 // If not authenticated, it redirects to the login page with a redirect URL parameter.
 func RequireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if _, authenticated := c.Get("user"); authenticated {
+			c.Next()
+			return
+		}
+
 		// Check if the auth cookie exists
 		tokenCookie, err := c.Cookie(authCookieName)
 		if err != nil || tokenCookie == "" {

@@ -17,6 +17,9 @@ templ Navigation() {
 				<!-- Navigation Links -->
 				<nav class="hidden md:flex absolute left-1/2 -translate-x-1/2 gap-6">
 					<a href="/" class="py-4 px-6 rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 dark:hover:text-neutral-100 dark:hover:bg-neutral-800 font-bold transition-colors">Home</a>
+					if canViewDashboard(ctx) {
+						<a href="/dashboard" class="py-4 px-6 rounded-lg text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 dark:hover:text-neutral-100 dark:hover:bg-neutral-800 font-bold transition-colors">Dashboard</a>
+					}
 				</nav>
 
 				<!-- Right side: Auth + Dark mode toggle -->
@@ -59,18 +62,26 @@ templ Navigation() {
 						<!-- Dropdown -->
 						<div
 							id="user-dropdown"
-							class="hidden absolute right-0 mt-2 w-48 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl shadow-lg py-1 z-50"
+							class="hidden absolute right-0 mt-2 w-56 md:w-48 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl shadow-lg py-2 md:py-1 z-50"
 						>
 							<a
-						id="nav-profile-link"
-						href="/profile"
-						class="block px-4 py-2 text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
-					>
-						My Profile
-					</a>
+								id="nav-profile-link"
+								href="/profile"
+								class="block px-5 py-3 text-base md:px-4 md:py-2 md:text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
+							>
+								My Profile
+							</a>
+							if canViewDashboard(ctx) {
+								<a
+									href="/dashboard"
+									class="block px-5 py-3 text-base md:px-4 md:py-2 md:text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
+								>
+									Dashboard
+								</a>
+							}
 							<button
-								onclick="logout()"
-								class="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
+								onclick="showLogoutModal()"
+								class="w-full text-left px-5 py-3 text-base md:px-4 md:py-2 md:text-sm text-red-600 dark:text-red-400 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
 							>
 								Log Out
 							</button>
@@ -93,6 +104,37 @@ templ Navigation() {
 			</div>
 		</div>
 	</header>
+	<div
+		id="logout-modal"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="logout-modal-title"
+		onclick="if (event.target === event.currentTarget) hideLogoutModal()"
+		class="hidden fixed inset-0 flex items-center justify-center"
+		style="z-index: 100; background-color: rgba(0, 0, 0, 0.5);"
+	>
+		<div class="w-full mx-4 rounded-lg bg-white dark:bg-neutral-800 p-6 shadow-xl" style="max-width: 24rem;">
+			<h2 id="logout-modal-title" class="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Log out?</h2>
+			<p class="mt-2 text-sm text-neutral-600 dark:text-neutral-400">Are you sure you want to log out of TreveccaPedia?</p>
+			<div class="mt-6 flex justify-end gap-3">
+				<button
+					id="logout-cancel-button"
+					type="button"
+					onclick="hideLogoutModal()"
+					class="px-4 py-2 font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"
+				>
+					Cancel
+				</button>
+				<button
+					type="button"
+					onclick="logout()"
+					class="rounded-lg bg-red-600 px-4 py-2 font-medium text-white hover:bg-red-700 transition-colors"
+				>
+					Log Out
+				</button>
+			</div>
+		</div>
+	</div>
 	<!-- Floating New Page FAB (auth-gated, mobile only, hidden on wiki entry pages) -->
 	<a
 		id="nav-new-page-fab"

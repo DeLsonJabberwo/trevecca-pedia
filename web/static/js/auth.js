@@ -87,6 +87,24 @@ async function logout() {
     window.location.href = '/'
 }
 
+function showLogoutModal() {
+    const modal = document.getElementById('logout-modal')
+    const dropdown = document.getElementById('user-dropdown')
+    if (!modal) return
+    if (dropdown) dropdown.classList.add('hidden')
+    modal.classList.remove('hidden')
+    document.getElementById('logout-cancel-button')?.focus()
+}
+
+function hideLogoutModal() {
+    const modal = document.getElementById('logout-modal')
+    if (modal) modal.classList.add('hidden')
+}
+
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') hideLogoutModal()
+})
+
 
 async function updateNavAuth() {
     var user = getUser()
@@ -155,7 +173,6 @@ function _applyNavGuest() {
     
     loginLink.classList.remove('hidden')
     userMenu.classList.add('hidden')
-
     // Hide "New Page" elements for guests
     const newPageBtn = document.getElementById('nav-new-page')
     if (newPageBtn) {

@@ -139,7 +139,7 @@ Rejected events store a request ID, coarse reason, and an HMAC-SHA256 fingerprin
 
 The fingerprint is pseudonymous rather than anonymous. Someone with the HMAC key can test candidate email addresses. Rotating the key prevents new events from being correlated with old fingerprints because the schema does not store a key version.
 
-Identical event, fingerprint, and reason combinations are stored at most once per five-minute window. All rejected-event writes are capped globally at 100 per minute. These controls protect database availability but mean that the rejected-event audit trail can be incomplete. Rejected-event writes are best effort and do not replace the original authentication response when persistence fails.
+Identical event, fingerprint, and reason combinations share one immutable event per five-minute window. Each matching attempt increments a linked occurrence count and latest-occurrence timestamp. New rejected-event groups are capped globally at 100 per minute. These controls protect database availability but mean that attempts introducing new groups after the cap can be omitted. Rejected-event writes are best effort and do not replace the original authentication response when persistence fails.
 
 All authentication audit events are retained indefinitely. Operators must monitor audit table and index growth against available PostgreSQL storage. Any future deletion or finite-retention policy requires a reviewed migration and an approved process for preserving required evidence.
 
@@ -149,18 +149,20 @@ Production operational logs and audit data contain security and personal informa
 
 | Principal | Operational logs | Durable audit tables |
 |-----------|------------------|----------------------|
-| Application users, contributors, and moderators | No direct access | No access |
+| Application users and contributors | No direct access | No access |
+| Moderators | No direct access | Wiki audit events through the role-protected dashboard only |
+| Administrators | No direct access | Wiki and authentication audit events through the role-protected dashboard only |
 | Developers without an active production responsibility | No access | No access |
 | Named production/security operators | Read access when needed for operations or an approved investigation | Read access when needed for operations or an approved investigation |
-| Application service identities | Write operational logs | Insert only as required by application behavior; no user-facing query capability |
+| Application service identities | Write operational logs | Insert as required by application behavior; the moderation service has read-only audit access |
 
 Operator access must use individually attributable credentials and be removed when the responsibility ends. Shared human database credentials are prohibited. Use Fly read-only tokens for observability-only access where possible; do not grant Fly organization membership solely to read logs.
 
-There is no public or application-user audit query API. Production database access is for named operators performing a documented operational, security, or legal task. Operators must query only the fields and time range needed, must not copy audit data into tickets or chat without redaction, and must store approved exports in access-controlled encrypted storage.
+There is no public audit query API. The authenticated dashboard exposes normalized wiki events to moderators and administrators and normalized authentication events to administrators. It does not expose authentication email fingerprints, arbitrary authentication metadata, page content, snapshots, or revision diffs. Direct production database access remains limited to named operators performing a documented operational, security, or legal task. Operators must query only the fields and time range needed, must not copy audit data into tickets or chat without redaction, and must store approved exports in access-controlled encrypted storage.
 
 Fly.io has only Member and Admin organization roles, and both can carry privileges beyond audit review. Fly role membership alone does not authorize an audit query. The named-operator list and database credentials are the controlling policy.
 
-The current database setup does not provision a dedicated read-only audit role. Until that is added, access must be controlled through the smallest possible set of Fly and PostgreSQL credentials. Provisioning and reviewing a dedicated read-only role is required before delegating audit review beyond the primary production operators.
+The moderation service must use dedicated read-only credentials scoped to the `audit_events` table in each database. Human users must never receive these credentials; dashboard access is controlled by the web, API-layer, and moderation-service role checks.
 
 ## Redaction Policy
 

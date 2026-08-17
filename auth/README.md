@@ -192,7 +192,7 @@ The `JWT_SECRET` must be shared with any other service that validates tokens loc
 
 Successful registration and login activity is written to the auth database before a successful response is returned. User creation, contributor-role assignment, and `auth.user.registered` are committed in one transaction. If the audit insert fails, registration rolls back. Successful login also fails closed if `auth.login.succeeded` cannot be recorded.
 
-Rejected attempts use `auth.login.failed` and `auth.registration.denied`. They retain a request ID, coarse reason, and HMAC-SHA256 fingerprint of the normalized attempted email indefinitely. They never retain plaintext attempted emails, passwords, password hashes, JWTs, request bodies, Authorization headers, or cookies. Identical event/fingerprint/reason combinations are limited to one stored event per five minutes, and all failure writes are capped at 100 per minute.
+Rejected attempts use `auth.login.failed` and `auth.registration.denied`. They retain a request ID, coarse reason, and HMAC-SHA256 fingerprint of the normalized attempted email indefinitely. They never retain plaintext attempted emails, passwords, password hashes, JWTs, request bodies, Authorization headers, or cookies. Identical event/fingerprint/reason combinations share one immutable event per five-minute window while a linked row tracks the count and latest occurrence. New failure groups are capped at 100 per minute.
 
 Do not reuse `JWT_SECRET` as `AUDIT_HMAC_KEY`. Rotating `AUDIT_HMAC_KEY` prevents new failures from being correlated with fingerprints written under the prior key.
 

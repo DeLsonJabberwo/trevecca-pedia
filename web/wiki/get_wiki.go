@@ -56,7 +56,7 @@ func GetPage(c *gin.Context) {
 	saved := c.Query("saved") == "true"
 	entryContent := wikipages.WikiEntryContent(page, saved, isModerator)
 	component := components.Page(page.Name, entryContent)
-	component.Render(context.Background(), c.Writer)
+	component.Render(c.Request.Context(), c.Writer)
 }
 
 func GetHome(c *gin.Context) {
@@ -68,7 +68,7 @@ func GetHome(c *gin.Context) {
 	deleted := c.Query("deleted") == "true"
 	homeComp := components.HomeContent(categories, deleted)
 	page := components.Page("TreveccaPedia", homeComp)
-	page.Render(context.Background(), c.Writer)
+	page.Render(c.Request.Context(), c.Writer)
 }
 
 func GetCategoryPages(c *gin.Context) {
@@ -105,14 +105,14 @@ func GetCategoryPages(c *gin.Context) {
 		// Return only the content partial (no full page wrapper)
 		// The hx-select attribute will extract just #category-main-content
 		content := categorytemplates.CategoryContent(categorySlug, categoryName, categories, pages)
-		content.Render(context.Background(), c.Writer)
+		content.Render(c.Request.Context(), c.Writer)
 		return
 	}
 
 	// Full page render for non-htmx requests
 	content := categorytemplates.CategoryContent(categorySlug, categoryName, categories, pages)
 	component := components.Page(title, content)
-	component.Render(context.Background(), c.Writer)
+	component.Render(c.Request.Context(), c.Writer)
 }
 
 func getPagesByCategory(ctx context.Context, category string) ([]utils.PageInfoPrev, error) {
@@ -249,7 +249,7 @@ func GetEditPage(c *gin.Context) {
 
 	editContent := wikipages.WikiEditContent(page, "")
 	component := components.Page("Editing: "+page.Name, editContent)
-	component.Render(context.Background(), c.Writer)
+	component.Render(c.Request.Context(), c.Writer)
 }
 
 // PostPreview handles markdown preview requests from the editor

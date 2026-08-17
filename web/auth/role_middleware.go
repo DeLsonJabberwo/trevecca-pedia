@@ -3,7 +3,9 @@ package auth
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"web/config"
+	"web/templates/components"
 	"web/utils"
 
 	"github.com/gin-gonic/gin"
@@ -14,6 +16,27 @@ type User struct {
 	ID    string   `json:"id"`
 	Email string   `json:"email"`
 	Roles []string `json:"roles"`
+}
+
+func LoadUser() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Method != http.MethodGet || c.GetHeader("HX-Request") == "true" ||
+			!strings.Contains(c.GetHeader("Accept"), "text/html") {
+			c.Next()
+			return
+		}
+
+		user, err := GetUserFromContext(c)
+		if err != nil {
+			utils.Logger(c).Warn("navigation user lookup failed", "operation", "load_navigation_user")
+			c.Next()
+			return
+		}
+		if user != nil {
+			setUserContext(c, user)
+		}
+		c.Next()
+	}
 }
 
 // GetUserFromContext extracts user info from the auth cookie by calling /auth/me
@@ -60,16 +83,21 @@ func HasRole(user *User, role string) bool {
 	return false
 }
 
-// RequireRole middleware ensures the user has the specified role
-func RequireRole(role string) gin.HandlerFunc {
+// RequireRole middleware ensures the user has at least one of the specified roles.
+func RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		user, err := GetUserFromContext(c)
-		if err != nil {
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to check user roles"})
-			return
+		user, _ := c.Get("user")
+		authenticatedUser, _ := user.(*User)
+		if authenticatedUser == nil {
+			var err error
+			authenticatedUser, err = GetUserFromContext(c)
+			if err != nil {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to check user roles"})
+				return
+			}
 		}
 
-		if user == nil {
+		if authenticatedUser == nil {
 			// Not authenticated - redirect to login
 			redirectURL := c.Request.URL.RequestURI()
 			c.Redirect(http.StatusFound, "/login?redirect="+redirectURL)
@@ -77,13 +105,24 @@ func RequireRole(role string) gin.HandlerFunc {
 			return
 		}
 
-		if !HasRole(user, role) {
+		hasRole := false
+		for _, role := range roles {
+			if HasRole(authenticatedUser, role) {
+				hasRole = true
+				break
+			}
+		}
+		if !hasRole {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "insufficient permissions"})
 			return
 		}
 
-		// Store user in context for handlers to use
-		c.Set("user", user)
+		setUserContext(c, authenticatedUser)
 		c.Next()
 	}
+}
+
+func setUserContext(c *gin.Context, user *User) {
+	c.Set("user", user)
+	c.Request = c.Request.WithContext(components.WithNavigationRoles(c.Request.Context(), user.Roles))
 }

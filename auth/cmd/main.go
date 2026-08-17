@@ -68,6 +68,11 @@ func main() {
 		} else {
 			logger.Info("development moderator seeded")
 		}
+		if err := seedAdminUser(context.Background(), dataStore); err != nil {
+			logger.Error("development admin seed failed")
+		} else {
+			logger.Info("development admin seeded")
+		}
 	}
 
 	// Setup router
@@ -142,4 +147,40 @@ func seedModUser(ctx context.Context, dataStore *store.Store) error {
 		return err
 	}
 	return dataStore.AddUserRole(ctx, user.ID, moderatorRole.ID)
+}
+
+func seedAdminUser(ctx context.Context, dataStore *store.Store) error {
+	_, err := dataStore.GetUserByEmail(ctx, "admin@trevecca.edu")
+	if err == nil {
+		return nil
+	}
+	hashedPassword, err := auth.HashPassword("adminpass")
+	if err != nil {
+		return err
+	}
+	user, err := dataStore.CreateUser(ctx, "admin@trevecca.edu", hashedPassword)
+	if err != nil {
+		return err
+	}
+	contributorRole, err := dataStore.GetRoleByName(ctx, "contributor")
+	if err != nil {
+		return err
+	}
+	moderatorRole, err := dataStore.GetRoleByName(ctx, "moderator")
+	if err != nil {
+		return err
+	}
+	adminRole, err := dataStore.GetRoleByName(ctx, "admin")
+	if err != nil {
+		return err
+	}
+	err = dataStore.AddUserRole(ctx, user.ID, contributorRole.ID)
+	if err != nil {
+		return err
+	}
+	err = dataStore.AddUserRole(ctx, user.ID, moderatorRole.ID)
+	if err != nil {
+		return err
+	}
+	return dataStore.AddUserRole(ctx, user.ID, adminRole.ID)
 }

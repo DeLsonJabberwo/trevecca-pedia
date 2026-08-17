@@ -21,7 +21,7 @@ func GetCreatePage(c *gin.Context) {
 	categories, _ := getCategories(c.Request.Context())
 	createContent := wikipages.WikiCreateContent("", "", "", "# Title\n\nContent here...", categories, []string{})
 	component := components.Page("Create New Page", createContent)
-	component.Render(context.Background(), c.Writer)
+	component.Render(c.Request.Context(), c.Writer)
 }
 
 // PostCreatePage handles the form submission for creating a new page.
@@ -37,7 +37,7 @@ func PostCreatePage(c *gin.Context) {
 	renderErr := func(errMsg string) {
 		createContent := wikipages.WikiCreateContent(errMsg, name, slug, content, categories, []string{})
 		component := components.Page("Create New Page", createContent)
-		component.Render(context.Background(), c.Writer)
+		component.Render(c.Request.Context(), c.Writer)
 	}
 
 	// Step 1 — validate required fields
