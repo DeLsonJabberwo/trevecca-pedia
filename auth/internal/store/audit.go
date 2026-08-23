@@ -48,8 +48,8 @@ func (s *Store) RecordLoginSucceeded(ctx context.Context, userID, requestID uuid
 	return insertSuccessfulAuditEvent(ctx, s.db, AuditEventLoginSucceeded, userID, requestID)
 }
 
-// RecordSecurityFailure records at most one matching attempt per five-minute window
-// and caps all failure writes at 100 per minute. Events never contain a plaintext
+// RecordSecurityFailure aggregates matching attempts into an immutable audit event
+// and caps new failure groups at 100 per minute. Events never contain a plaintext
 // attempted email.
 func (s *Store) RecordSecurityFailure(ctx context.Context, eventType string, requestID uuid.UUID, emailFingerprint, reason string) error {
 	if eventType != AuditEventLoginFailed && eventType != AuditEventRegistrationDenied {
@@ -76,28 +76,64 @@ func (s *Store) RecordSecurityFailure(ctx context.Context, eventType string, req
 		return fmt.Errorf("lock failure audit event: %w", err)
 	}
 
-	_, err = tx.ExecContext(ctx, `
+	var eventID uuid.UUID
+	err = tx.QueryRowContext(ctx, `
+		WITH recent AS (
+			SELECT occurrences.audit_event_id
+			FROM audit_event_occurrences occurrences
+			JOIN audit_events events ON events.event_id = occurrences.audit_event_id
+			WHERE events.event_type = $1
+			  AND events.email_fingerprint = $2
+			  AND events.reason = $3
+			  AND occurrences.last_occurred_at > clock_timestamp() - INTERVAL '5 minutes'
+			ORDER BY occurrences.last_occurred_at DESC
+			LIMIT 1
+			FOR UPDATE OF occurrences
+		)
+		UPDATE audit_event_occurrences occurrences
+		SET occurrence_count = occurrence_count + 1,
+		    last_occurred_at = clock_timestamp()
+		FROM recent
+		WHERE occurrences.audit_event_id = recent.audit_event_id
+		RETURNING occurrences.audit_event_id
+	`, eventType, emailFingerprint, reason).Scan(&eventID)
+	if err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("increment failure audit occurrence: %w", err)
+	}
+	if err == nil {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit failure audit occurrence: %w", err)
+		}
+		return nil
+	}
+
+	err = tx.QueryRowContext(ctx, `
 		INSERT INTO audit_events (
 			event_type, request_id, email_fingerprint, reason
 		)
 		SELECT $1, $2, $3, $4
-		WHERE NOT EXISTS (
-			SELECT 1
-			FROM audit_events
-			WHERE event_type = $1
-			  AND email_fingerprint = $3
-			  AND reason = $4
-			  AND occurred_at > clock_timestamp() - INTERVAL '5 minutes'
-		)
-		AND (
+		WHERE (
 			SELECT count(*)
 			FROM audit_events
 			WHERE event_type IN ('auth.login.failed', 'auth.registration.denied')
 			  AND occurred_at > clock_timestamp() - INTERVAL '1 minute'
 		) < 100
-	`, eventType, requestID, emailFingerprint, reason)
+		RETURNING event_id
+	`, eventType, requestID, emailFingerprint, reason).Scan(&eventID)
+	if err == sql.ErrNoRows {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit suppressed failure audit event: %w", err)
+		}
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("insert failure audit event: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO audit_event_occurrences (audit_event_id)
+		VALUES ($1)
+	`, eventID); err != nil {
+		return fmt.Errorf("insert failure audit occurrence: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

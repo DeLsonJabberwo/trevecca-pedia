@@ -93,18 +93,18 @@ func GetPageHistory(c *gin.Context) {
 		// Return article content AND updated timeline selection
 		// Article replaces #article-content via hx-target
 		articleContent := wikipages.WikiHistoryArticle(page, currentRevisionForTemplate, highlightedContent, revisionNumber, hasChanges)
-		articleContent.Render(context.Background(), c.Writer)
+		articleContent.Render(c.Request.Context(), c.Writer)
 
 		// Timeline updates selection via hx-swap-oob
 		timelineContent := wikipages.WikiHistoryTimeline(revisionsForTemplate, currentRevision.UUID.String(), len(revisions))
-		timelineContent.Render(context.Background(), c.Writer)
+		timelineContent.Render(c.Request.Context(), c.Writer)
 		return
 	}
 
 	// Full page render
 	historyContent := wikipages.WikiHistoryContent(page, revisionsForTemplate, currentRevisionForTemplate, highlightedContent, revisionNumber, hasChanges)
 	component := components.Page(page.Name+" - Revision History", historyContent)
-	component.Render(context.Background(), c.Writer)
+	component.Render(c.Request.Context(), c.Writer)
 }
 
 // GetTimelinePartial returns more timeline items for infinite scroll
@@ -131,7 +131,7 @@ func GetTimelinePartial(c *gin.Context) {
 	revisionsForTemplate := utils.RevisionListToRevisions(revisions)
 
 	timelineItems := wikipages.WikiHistoryTimelineItems(revisionsForTemplate, totalCount, index)
-	timelineItems.Render(context.Background(), c.Writer)
+	timelineItems.Render(c.Request.Context(), c.Writer)
 }
 
 // fetchPageData gets page data from API

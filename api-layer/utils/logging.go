@@ -82,6 +82,15 @@ func RequestCompletionLogger(logger *slog.Logger) gin.HandlerFunc {
 	}
 }
 
+func Logger(c *gin.Context) *slog.Logger {
+	if value, ok := c.Get(requestLoggerKey); ok {
+		if logger, ok := value.(*slog.Logger); ok {
+			return logger
+		}
+	}
+	return NewLogger()
+}
+
 func StructuredRecovery(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"web/auth"
 	"web/config"
+	"web/dashboard"
 	"web/handlers/image"
 	"web/handlers/search"
 	"web/users"
@@ -23,6 +24,7 @@ func main() {
 
 	r := gin.New()
 	r.Use(utils.RequestCompletionLogger(logger), utils.StructuredRecovery(logger))
+	r.Use(auth.LoadUser())
 	r.SetTrustedProxies(nil)
 
 	r.Static("./static", "static")
@@ -60,6 +62,18 @@ func main() {
 	{
 		moderator.POST("/pages/:id/delete", wiki.PostDeletePage)
 	}
+
+	dashboardRoutes := r.Group("/dashboard")
+	dashboardRoutes.Use(auth.RequireRole("moderator", "admin"))
+	{
+		dashboardRoutes.GET("", dashboard.GetDashboard)
+		dashboardRoutes.GET("/events/wiki", dashboard.GetWikiEvents)
+		dashboardRoutes.GET("/events/wiki/stream", dashboard.StreamWikiEvents)
+	}
+	adminDashboard := r.Group("/dashboard")
+	adminDashboard.Use(auth.RequireRole("admin"))
+	adminDashboard.GET("/events/auth", dashboard.GetAuthEvents)
+	adminDashboard.GET("/events/auth/stream", dashboard.StreamAuthEvents)
 
 	r.GET("/image/*id", image.GetImage)
 

@@ -60,7 +60,7 @@ func GetUserProfilePage(c *gin.Context) {
 			c.Header("Content-Type", "text/html")
 			notFoundContent := users.UserNotFoundContent(username)
 			page := components.Page("User Not Found", notFoundContent)
-			if err := page.Render(context.Background(), c.Writer); err != nil {
+			if err := page.Render(c.Request.Context(), c.Writer); err != nil {
 				utils.Logger(c).Error("user not found page rendering failed", "operation", "render_user_not_found")
 				c.String(http.StatusInternalServerError, "Internal Server Error")
 			}
@@ -93,7 +93,7 @@ func GetUserProfilePage(c *gin.Context) {
 	c.Header("Content-Type", "text/html")
 	profileContent := users.ProfileContent(profileUser, revisions, hasMore)
 	page := components.Page(profileUser.Username+"'s Profile", profileContent)
-	if err := page.Render(context.Background(), c.Writer); err != nil {
+	if err := page.Render(c.Request.Context(), c.Writer); err != nil {
 		utils.Logger(c).Error("profile page rendering failed", "operation", "render_profile")
 		c.String(http.StatusInternalServerError, "Internal Server Error")
 		return

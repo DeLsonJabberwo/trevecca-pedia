@@ -11,6 +11,7 @@ var WikiURL string
 var SearchURL string
 var ImageServiceURL string
 var AuthURL string
+var ModerationURL string
 
 func init() {
 	if os.Getenv("FLY_APP_NAME") == "" {
@@ -21,6 +22,7 @@ func init() {
 	WikiURL = fmt.Sprintf("%s/wiki", apiURL)
 	SearchURL = fmt.Sprintf("%s/search", apiURL)
 	AuthURL = fmt.Sprintf("%s/auth", apiURL)
+	ModerationURL = fmt.Sprintf("%s/moderation", apiURL)
 	ImageServiceURL = GetEnv("IMAGE_SERVICE_URL", "https://treveccabuddy.tp-images.workers.dev")
 }
 

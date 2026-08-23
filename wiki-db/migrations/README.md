@@ -153,3 +153,17 @@ Rollback is destructive and permanently removes all audit history:
 ```bash
 psql $DATABASE_URL -f wiki-db/migrations/rollback_003_immutable_audit_events.sql
 ```
+
+## Migration 004: Audit Event Notifications
+
+Apply the notification trigger before deploying the live dashboard:
+
+```bash
+psql $DATABASE_URL -f wiki-db/migrations/004_audit_event_notifications.sql
+```
+
+The trigger publishes only the new event UUID on the `wiki_audit_events` PostgreSQL notification channel after the inserting transaction commits.
+
+```bash
+psql $DATABASE_URL -f wiki-db/migrations/rollback_004_audit_event_notifications.sql
+```

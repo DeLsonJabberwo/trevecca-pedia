@@ -64,6 +64,11 @@ services:
     network_mode: host
     user: root
     env_file: ./moderation/.env
+    depends_on:
+      wiki-db:
+        condition: service_healthy
+      auth-db:
+        condition: service_healthy
     profiles:
       - moderation
     restart: unless-stopped

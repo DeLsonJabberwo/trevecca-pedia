@@ -3,6 +3,7 @@ package main
 import (
 	"api-layer/config"
 	authHandlers "api-layer/handlers/auth"
+	moderationHandlers "api-layer/handlers/moderation"
 	"api-layer/handlers/search"
 	"api-layer/handlers/wiki"
 	"api-layer/middleware"
@@ -19,6 +20,7 @@ func main() {
 	// Validate required secrets at startup — fail fast before accepting traffic
 	_ = config.GetJWTSecret()
 	_ = config.GetWikiServiceToken()
+	_ = config.GetModerationServiceToken()
 
 	mode := os.Getenv("GIN_MODE")
 	if mode == "" {
@@ -55,6 +57,16 @@ func main() {
 	{
 		moderator.POST("/pages/:id/delete", wiki.PostDeletePage)
 	}
+
+	dashboardEvents := r.Group("/v1/moderation")
+	dashboardEvents.Use(middleware.AuthMiddleware(), middleware.RequireRole("moderator", "admin"))
+	dashboardEvents.GET("/events/wiki", moderationHandlers.GetWikiEvents)
+	dashboardEvents.GET("/events/wiki/stream", moderationHandlers.StreamWikiEvents)
+
+	adminEvents := r.Group("/v1/moderation")
+	adminEvents.Use(middleware.AuthMiddleware(), middleware.RequireRole("admin"))
+	adminEvents.GET("/events/auth", moderationHandlers.GetAuthEvents)
+	adminEvents.GET("/events/auth/stream", moderationHandlers.StreamAuthEvents)
 
 	r.GET("/v1/search/search", search.SearchRequest)
 

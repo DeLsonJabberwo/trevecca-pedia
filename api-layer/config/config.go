@@ -14,6 +14,7 @@ var WikiServiceURL string
 var SearchServiceURL string
 var ImageServiceURL string
 var AuthServiceURL string
+var ModerationServiceURL string
 
 var ProxyClient = &http.Client{
 	Transport: &http.Transport{
@@ -31,6 +32,7 @@ func init() {
 	WikiServiceURL = GetEnv("WIKI_SERVICE_URL", "http://127.0.0.1:9454")
 	SearchServiceURL = GetEnv("SEARCH_SERVICE_URL", "http://127.0.0.1:7724")
 	AuthServiceURL = GetEnv("AUTH_SERVICE_URL", "http://127.0.0.1:8083")
+	ModerationServiceURL = GetEnv("MODERATION_SERVICE_URL", "http://127.0.0.1:6633")
 }
 
 // Note: To use external URLs for auto-start functionality, set these env vars:
@@ -50,6 +52,10 @@ func GetJWTSecret() string {
 
 func GetWikiServiceToken() string {
 	return getRequiredEnv("WIKI_SERVICE_TOKEN")
+}
+
+func GetModerationServiceToken() string {
+	return getRequiredEnv("MODERATION_SERVICE_TOKEN")
 }
 
 func getRequiredEnv(key string) string {

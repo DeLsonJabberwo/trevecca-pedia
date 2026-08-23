@@ -35,7 +35,7 @@ func PostEditPage(c *gin.Context) {
 		}
 		editContent := wikipages.WikiEditContent(page, "Content cannot be empty.")
 		component := components.Page("Editing: "+page.Name, editContent)
-		component.Render(context.Background(), c.Writer)
+		component.Render(c.Request.Context(), c.Writer)
 		return
 	}
 
@@ -91,7 +91,7 @@ func PostEditPage(c *gin.Context) {
 		// Network error — re-render form with error
 		editContent := wikipages.WikiEditContent(page, "Unable to save changes. The wiki service is unreachable.")
 		component := components.Page("Editing: "+page.Name, editContent)
-		component.Render(context.Background(), c.Writer)
+		component.Render(c.Request.Context(), c.Writer)
 		return
 	}
 	defer resp.Body.Close()
@@ -100,7 +100,7 @@ func PostEditPage(c *gin.Context) {
 		errMsg := fmt.Sprintf("Unable to save changes. (status %d)", resp.StatusCode)
 		editContent := wikipages.WikiEditContent(page, errMsg)
 		component := components.Page("Editing: "+page.Name, editContent)
-		component.Render(context.Background(), c.Writer)
+		component.Render(c.Request.Context(), c.Writer)
 		return
 	}
 

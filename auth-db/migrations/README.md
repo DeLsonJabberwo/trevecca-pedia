@@ -91,7 +91,7 @@ Apply the audit migration before deploying auth service code that writes audit e
 psql $DATABASE_URL -f auth-db/migrations/002_immutable_auth_audit_events.sql
 ```
 
-The migration records permanent successful registration and login events. Failed login and denied registration events also have indefinite retention and contain only a keyed email fingerprint, a coarse reason, and a request ID. Identical event/fingerprint/reason combinations are written at most once every five minutes, and all failure writes are capped at 100 per minute.
+The migration records permanent successful registration and login events. Failed login and denied registration events also have indefinite retention and contain only a keyed email fingerprint, a coarse reason, and a request ID. After migration 004, identical event/fingerprint/reason combinations share one immutable event per five-minute window with a linked occurrence count. New failure groups are capped at 100 per minute.
 
 Verify the table, indexes, and append-only protections:
 
@@ -121,3 +121,31 @@ psql $DATABASE_URL -f auth-db/migrations/rollback_002_immutable_auth_audit_event
 
 - `002_immutable_auth_audit_events.sql` - Existing-database audit migration
 - `rollback_002_immutable_auth_audit_events.sql` - Destructive audit rollback
+
+## Audit Event Notifications
+
+Apply the notification trigger before deploying the live dashboard:
+
+```bash
+psql $DATABASE_URL -f auth-db/migrations/003_audit_event_notifications.sql
+```
+
+The trigger publishes only the new event UUID on the `auth_audit_events` PostgreSQL notification channel after the inserting transaction commits.
+
+```bash
+psql $DATABASE_URL -f auth-db/migrations/rollback_003_audit_event_notifications.sql
+```
+
+## Security Failure Occurrences
+
+Apply the occurrence rollup after migration 003:
+
+```bash
+psql $DATABASE_URL -f auth-db/migrations/004_audit_event_occurrences.sql
+```
+
+Matching security failures within five minutes retain one immutable audit event while incrementing a linked occurrence count and latest-occurrence timestamp.
+
+```bash
+psql $DATABASE_URL -f auth-db/migrations/rollback_004_audit_event_occurrences.sql
+```

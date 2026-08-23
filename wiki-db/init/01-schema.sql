@@ -129,3 +129,15 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER trg_audit_events_immutable
 BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_events
 FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_event_mutation();
+
+CREATE OR REPLACE FUNCTION notify_wiki_audit_event()
+RETURNS TRIGGER AS $$
+BEGIN
+    PERFORM pg_notify('wiki_audit_events', NEW.event_id::text);
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_notify_wiki_audit_event
+AFTER INSERT ON audit_events
+FOR EACH ROW EXECUTE FUNCTION notify_wiki_audit_event();
