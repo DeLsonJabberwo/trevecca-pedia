@@ -70,6 +70,7 @@ COPY --from=go-builder /app/tmp/web-service .
 # Copy static files (including built CSS)
 COPY --from=css-builder /app/static/css/tailwind.css ./static/css/
 COPY --from=go-builder /app/static/js ./static/js
+COPY --from=go-builder /app/static/fonts ./static/fonts
 
 # Copy templates
 COPY --from=templ-generator /app/templates ./templates
